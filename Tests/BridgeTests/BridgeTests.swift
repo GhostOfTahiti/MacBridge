@@ -472,6 +472,8 @@ struct NoHands: Hands {
     @Test @MainActor func aDownloadMovesToItsPlace() throws {
         #expect(Home.isRight("/Applications/MacBridge.app")); #expect(Home.isRight("/Users/sam/Applications/MacBridge.app", home: "/Users/sam")); #expect(Home.isRight("/work/.build/debug"))
         #expect(!Home.isRight("/Users/sam/Downloads/MacBridge.app")); #expect(!Home.isRight("/private/var/folders/x/AppTranslocation/y/d/MacBridge.app"))
+        #expect(Home.step(installed: nil, mine: "1.0.0") == .move); #expect(Home.step(installed: "1.0.9", mine: "1.0.10") == .replace("1.0.9"))
+        for there in ["1.0.0", "1.0.1", "2.0.0"] { #expect(Home.step(installed: there, mine: "1.0.0") == .open(there)) }
         let r = try World().root + "/outside", f = FileManager.default, place = r + "/MacBridge.app"; var gone: [String] = []
         func make(_ v: String) throws -> String {
             let a = r + "/download/MacBridge.app"; try? f.removeItem(atPath: a); try f.createDirectory(atPath: a + "/Contents/MacOS", withIntermediateDirectories: true)

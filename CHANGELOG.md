@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.1, 22-12-2026
+- Opening a second copy of the version you already have opens the one in Applications. It used to offer to replace it with itself.
+
 ## 1.0.0, 22-12-2026
 The first public version.
 

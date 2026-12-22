@@ -9,6 +9,13 @@ public enum Home {
     }
     public static func version(_ app: String) -> String? { Bundle(path: app)?.infoDictionary?["CFBundleShortVersionString"] as? String }
 
+    /// What to do with a copy that was opened from somewhere else. The same or a newer version is never replaced.
+    public enum Step: Equatable { case move, replace(String), open(String) }
+    public static func step(installed: String?, mine: String) -> Step {
+        guard let installed else { return .move }
+        return installed.compare(mine, options: .numeric) == .orderedAscending ? .replace(installed) : .open(installed)
+    }
+
     /// Copies the app next to its place first and swaps it in at the end, so a copy that fails leaves the old one working.
     /// The owner already allowed this download, so the copy doesn't carry the mark that makes macOS ask again.
     public static func put(_ app: String, at place: String = place, old: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) throws {
