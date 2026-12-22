@@ -23,10 +23,12 @@ AI agents are most useful when they can touch your real files, apps and Terminal
 
 You need an Apple silicon Mac with macOS 15 or later, and Touch ID. It's in daily use on macOS 27, and its tests also pass on 15 and 26.
 
-1. Download **[MacBridge.zip](https://github.com/GhostOfTahiti/MacBridge/releases/latest/download/MacBridge.zip)** and open it.
-2. Open **MacBridge**. macOS says it can't check the app. Press **Done**.
-3. Open **System Settings**, **Privacy & Security**, scroll down, and press **Open Anyway** next to MacBridge.
+1. Download **[MacBridge.zip](https://github.com/GhostOfTahiti/MacBridge/releases/latest/download/MacBridge.zip)**. Safari unpacks it by itself. In other browsers, open the zip.
+2. Open **MacBridge** in your Downloads. macOS says it can't check the app. Press **Done**, not the blue **Move to Trash**.
+3. Open **System Settings**, **Privacy & Security**, and scroll down to **Security**. Press **Open Anyway** next to MacBridge, and confirm.
 4. MacBridge offers to move itself into Applications. Press **Move**.
+
+<img src="docs/open-anyway.png" alt="System Settings, Privacy & Security: MacBridge.app was blocked to protect your Mac, with the Open Anyway button" width="560">
 
 Step 3 is needed once, because MacBridge isn't registered with Apple, which costs $99 a year. [Apple explains the warning here](https://support.apple.com/102445). If you'd rather trust the code than the download, [build it yourself](#build-it-yourself).
 
@@ -50,7 +52,7 @@ ChatGPT, Claude and Grok on the web run on their makers' computers, so they need
 
 ```sh
 git clone https://github.com/GhostOfTahiti/MacBridge && cd MacBridge
-scripts/address.sh macbridge.example.com   # signs in to Cloudflare in your browser, puts it online, signs out
+scripts/address.sh macbridge.example.com   # signs in to Cloudflare, puts it online
 ```
 
 Then open **Setup**, type the address and press **Use it**. To let an app in, press **Connect an agent** and paste the link it shows into the app's connector settings. For ten minutes, and only then, new apps may ask. The page and your Mac show the same number, and your finger lets it in.
