@@ -43,11 +43,11 @@ public struct Deed: Codable, Sendable, Identifiable, Equatable {
     public nonisolated let id: String
     public let agent: String, title: String, quote: String, note: String, why: String, made = Date.now
     /// Everything a yes allows, word for word: the whole command, every file, every changed line. `quote` is only its short form.
-    public let full: String, code: Bool
-    /// What makes this one more dangerous than usual, such as running without the wall.
-    public let warning: String?
+    public let full: String
     /// True when the short form leaves something out.
     var isLong: Bool { full != quote }
+    /// What shows when the pointer rests on the text. Empty when the card already says it all.
+    public var whole: String { !isLong ? "" : full.count > 4000 ? full.prefix(4000) + "\n… and \(full.count - 4000) more characters" : full }
     /// Only for the owner at this Mac, never from a phone.
     public let here: Bool
     /// A fresh random word. A phone signs it, so a yes fits this one request and no other.
@@ -58,8 +58,8 @@ public struct Deed: Codable, Sendable, Identifiable, Equatable {
     public internal(set) var answer: Answer?
     @ObservationIgnored var waiting: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored var buzzed = false
-    init(id: String, agent: String, title: String, quote: String, note: String, why: String, full: String, code: Bool, warning: String?, here: Bool, until: Date?) {
-        self.id = id; self.agent = agent; self.title = title; self.quote = quote; self.note = note; self.why = why; self.full = full; self.code = code; self.warning = warning; self.here = here; self.until = until
+    init(id: String, agent: String, title: String, quote: String, note: String, why: String, full: String, here: Bool, until: Date?) {
+        self.id = id; self.agent = agent; self.title = title; self.quote = quote; self.note = note; self.why = why; self.full = full; self.here = here; self.until = until
     }
 }
 
@@ -264,12 +264,12 @@ public struct Deed: Codable, Sendable, Identifiable, Equatable {
 
     /// Puts a request in front of the owner and waits. Two calls about the same thing share one request.
     /// `full` is what the owner reads when the short `quote` isn't all of it.
-    func ask(_ agent: String, title: String, quote: String, note: String, why: String, full: String? = nil, code: Bool = false, warning: String? = nil, same key: String? = nil, here: Bool = false) async -> Ask.Answer {
+    func ask(_ agent: String, title: String, quote: String, note: String, why: String, full: String? = nil, same key: String? = nil, here: Bool = false) async -> Ask.Answer {
         guard !shut else { return .stopped }
         let a: Ask, now = stamp(agent)
         if let key, let old = same[key], old.answer == nil, old.full == full ?? quote { a = old } else {
             number += 1
-            a = Ask(id: "ask-\(number)", agent: agent, title: title, quote: quote, note: note, why: why, full: full ?? quote, code: code, warning: warning, here: here, until: away ? nil : .now.addingTimeInterval(120))
+            a = Ask(id: "ask-\(number)", agent: agent, title: title, quote: quote, note: note, why: why, full: full ?? quote, here: here, until: away ? nil : .now.addingTimeInterval(120))
             asks.append(a); if let key { same[key] = a }
             onAsk?(a); if away { buzz(a) }
             Task { await self.watch(a) }
@@ -381,7 +381,7 @@ extension Gate {
         away = on
         if long {
             let c = "cd ~/MacBridge/Projects/Lighthouse\nnpm run build\nnpm test\n\n# put the new version online\nrsync -av --delete dist/ web@lighthouse.example:/srv/lighthouse/\nssh web@lighthouse.example 'systemctl restart lighthouse'\n\ngit tag v2.4.0\ngit push origin main --tags\necho \"Lighthouse 2.4.0 is online\""
-            Task { _ = await ask(n, title: "send Lighthouse to GitHub", quote: Plain.clean(c), note: "In ~/MacBridge/Projects/Lighthouse", why: "The tests pass, so it's ready to share.", full: c, code: true, warning: Plain.noWall) }
+            Task { _ = await ask(n, title: "send Lighthouse to GitHub", quote: Plain.clean(c), note: "In ~/MacBridge/Projects/Lighthouse. This runs without the wall.", why: "The tests pass, so it's ready to share.", full: c) }
             return
         }
         Task { _ = second ? await ask(n, title: "delete Old builds for good", quote: "Old builds", note: "214 files, 1.2 GB, inside Lighthouse", why: "These are leftovers from last week.")

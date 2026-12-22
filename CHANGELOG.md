@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.4, 22-12-2026
+- **The design is back to 1.0.0, everywhere.** The small Touch ID card, the request in the window, History, the phone page and the window buttons look exactly as they did. Everything technical since then stays: shut means shut, Touch ID and Face ID work right away, and every action checks once more before it happens.
+- You can still read all of a long request. Rest the pointer on its text, or tap it on the phone.
+
 ## 1.0.3, 22-12-2026
 - **Touch ID works right away, also on long requests.** You no longer have to scroll to the end first. The whole text is still there to scroll, and the card says how many more lines are below.
 - **The same on your phone.** Face ID works right away, and a danger now stands on top of the request. The app stays the same. If you use a phone, put your address online again with `scripts/address.sh`.

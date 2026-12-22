@@ -27,9 +27,6 @@ enum Page { case gate, team, history, setup }
     @ObservationIgnored let gate: Gate
     init(_ gate: Gate) { self.gate = gate }
 
-    /// Requests that are longer than their box. They scroll, but the finger works from the start.
-    var long: Set<Ask.ID> = []
-
     /// A request on the screen listens for the finger by itself, so there's nothing to click first.
     func listen(_ a: Ask) async {
         try? await Task.sleep(for: .seconds(0.7))       // a finger that was already on the sensor doesn't count
@@ -104,7 +101,7 @@ struct GatePage: View {
                     .offset(x: 460).accessibilityElement().accessibilityLabel(words(lines))
                 Group { if let ask, !gate.shut { Asking(ask: ask) } else { here } }
                     .frame(width: 400, alignment: .topLeading).padding(.leading, 40).padding(.top, 104)
-                Text(ask.map { $0.warning != nil || desk.long.contains($0.id) } == true && !gate.shut ? "" : caption(lines)).type(14, .regular, Look.quiet).padding(.leading, 40).frame(width: 460, height: 760 - 28, alignment: .bottomLeading)
+                Text(caption(lines)).type(14, .regular, Look.quiet).padding(.leading, 40).frame(width: 460, height: 760 - 28, alignment: .bottomLeading)
             }
         }
     }
@@ -195,7 +192,7 @@ struct Asking: View {
         VStack(alignment: .leading, spacing: 0) {
             Coin(agent: gate.agent(ask.agent) ?? .init(name: ask.agent, role: "", group: "", color: "#F0AE55"), size: 92, gap: 4, ring: 3).padding(.leading, 7)
             Text("\(ask.agent) wants to \(ask.title)").type(34, .medium).kerning(-0.3).lineLimit(3).minimumScaleFactor(0.7).padding(.top, 24)
-            Facts(ask: ask, fill: Look.panel, room: ask.warning == nil ? 130 : 96).padding(.top, 18)
+            Facts(ask: ask, fill: Look.panel).padding(.top, 18)
             VStack(spacing: 10) {
                 Button(desk.ready ? "Touch the sensor to allow" : "Allow with Touch ID") { Task { await desk.allow(ask) } }.buttonStyle(Main(height: 52)).background { Sensor(popup: false) }
                 Button("Don't allow") { desk.refuse(ask) }.buttonStyle(Quiet(height: 48))
@@ -207,42 +204,14 @@ struct Asking: View {
 /// The facts come from MacBridge. The agent's own words are always marked as its own.
 struct Facts: View {
     let ask: Ask, fill: Color
-    var room: CGFloat = 66
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Whole(ask: ask, room: room)
+            VStack(alignment: .leading, spacing: 2) {
+                if !ask.quote.isEmpty { Text(ask.quote).type(16, .medium).lineLimit(3) }
                 Text(ask.note).type(14, .regular, Look.soft).fixedSize(horizontal: false, vertical: true)
-                if let w = ask.warning { Text(w).type(14, .medium, Look.amber).fixedSize(horizontal: false, vertical: true) }
-            }.padding(.horizontal, 17).padding(.vertical, 13).frame(maxWidth: .infinity, alignment: .leading).background(fill, in: .rect(cornerRadius: 14))
+            }.padding(.horizontal, 17).padding(.vertical, 13).frame(maxWidth: .infinity, alignment: .leading).background(fill, in: .rect(cornerRadius: 14)).help(ask.whole)
             if !ask.why.isEmpty { Text("\(ask.agent) says: \(ask.why)").type(15, .regular, Look.soft).lineLimit(3) }
         }
-    }
-}
-/// All of what a yes allows. When it doesn't fit it scrolls, and says how much more there is.
-struct Whole: View {
-    @Environment(Desk.self) private var desk
-    let ask: Ask, room: CGFloat
-    @State private var tall: CGFloat?
-    @State private var below: CGFloat?       // how much text is still under the edge
-    var body: some View {
-        let under = below ?? max(0, (tall ?? 0) - room), more = under > 6 ? max(1, Int(((under + 20) / (ask.code ? 16 : 23)).rounded())) : 0      // 20: what the line itself covers
-        if !ask.full.isEmpty {
-            ScrollView {
-                Text(ask.full).font(ask.code ? .system(size: 13, weight: .medium, design: .monospaced) : .custom("ZenKakuGothicNew-Medium", fixedSize: 16)).foregroundStyle(Look.ink)
-                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in tall = h; if h > room + 1 { desk.long.insert(ask.id) } else { desk.long.remove(ask.id) } }
-            }
-            .scrollDisabled((tall ?? 0) <= room + 1).scrollIndicators(more > 0 ? .visible : .automatic).frame(height: min(tall ?? room, room))
-            .onScrollGeometryChange(for: CGFloat.self) { max(0, $0.contentSize.height - $0.contentOffset.y - $0.containerSize.height) } action: { _, b in below = b }
-            .mask { VStack(spacing: 0) { Color.black; if more > 0 { LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 18); Color.clear.frame(height: 20) } } }
-            .overlay(alignment: .bottomLeading) { if more > 0 { Text("\(more) more \(more == 1 ? "line" : "lines") below").type(14, .medium, Look.lilac).allowsHitTesting(false) } }
-        }
-    }
-    /// How tall a pop-up has to be for this request, within reason.
-    static func extra(_ ask: Ask) -> CGFloat {
-        let wide = ask.code ? 33 : 30, lines = ask.full.split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { $0 + max(1, ($1.count + wide - 1) / wide) }
-        return min(190, CGFloat(max(0, lines - 3)) * 17) + (ask.warning == nil ? 0 : 84)
     }
 }
 struct Left: View {
@@ -288,13 +257,13 @@ struct AskPanel: View {
                     Spacer()
                 } else {
                     Text("\(ask.agent) wants to \(ask.title)").type(25, .medium).lineLimit(3).minimumScaleFactor(0.75).fixedSize(horizontal: false, vertical: true)
-                    Facts(ask: ask, fill: Look.raised, room: 66 + Whole.extra(ask) - (ask.warning == nil ? 0 : 84)).padding(.top, 14)
+                    Facts(ask: ask, fill: Look.raised).padding(.top, 14)
                     Spacer(minLength: 12)
                     Button("Don't allow") { desk.refuse(ask) }.buttonStyle(Quiet())
                 }
             }.frame(width: 300)
         }
-        .padding(.init(top: 34, leading: 32, bottom: 32, trailing: 34)).frame(width: 620, height: 350 + Whole.extra(ask)).background(Look.night).preferredColorScheme(.dark)
+        .padding(.init(top: 34, leading: 32, bottom: 32, trailing: 34)).frame(width: 620, height: 350).background(Look.night).preferredColorScheme(.dark)
         .task(id: ask.id) { await desk.listen(ask) }.onDisappear { desk.stopListening() }
     }
 }

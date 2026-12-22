@@ -104,7 +104,7 @@ struct NoHands: Hands {
         let w = try await World(), f = w.root + "/rules/Team.md"
         async let said = w.answer(.no)
         await #expect(throws: Refusal.self) { try await w.call("edit", ["path": .string(f), "old": "Kepler\n", "new": "Kepler\nAda reports to Juno.\n"]) }
-        #expect(await said.hasPrefix("Ann wants to change your rules | Ada reports to Juno. | One new line in Team.md, in "))
+        #expect(await said == "Ann wants to change your rules | Ada reports to Juno. | One new line in Team.md")
         #expect(w.text("rules/Team.md") == "Kepler\n")
         async let yes = w.answer(.yes)
         _ = try await w.call("edit", ["path": .string(f), "old": "Kepler\n", "new": "Kepler\nAda\n"]); _ = await yes
@@ -329,7 +329,7 @@ struct OneApp: Hands {
     @Test func aLongCommandIsShownToItsEnd() async throws {
         let c = "echo start\n" + (1...30).map { "echo line \($0) of a command that goes on for a while" }.joined(separator: "\n") + "\necho x > '\(w.root)/outside/end.txt'"
         let t = Task { try await w.call("run", ["command": .string(c), "folder": .string(w.project), "outside": true, "doing": "x"]) }, a = await waits()
-        #expect(a.full == c); #expect(a.isLong); #expect(a.warning == Plain.noWall); #expect(a.note.contains("work/App"))
+        #expect(a.full == c); #expect(a.isLong); #expect(a.note.contains("work/App") && a.note.hasSuffix("This runs without the wall."))
         g.answer(a, .yes); let said = try await t.value; #expect(said.contains("line 30 of")); #expect(w.has("outside/end.txt"))
     }
     @Test func whatCantBeShownCantBeAllowed() async throws {
@@ -345,7 +345,7 @@ struct OneApp: Hands {
         for i in 1...7 { try "x".write(toFile: w.project + "/old \(i).txt", atomically: true, encoding: .utf8) }
         let list = (1...7).map { w.project + "/old \($0).txt" } + [w.root + "/outside/o.txt", w.root + "/rules/Team.md", w.project + "/Sources"]
         let t = Task { try await w.call("delete", ["paths": .array(list.map { .string($0) }), "forever": true]) }, a = await waits()
-        let every = (list.dropLast() + [w.project + "/Sources/"]).joined(separator: "\n"); #expect(a.full == every); #expect(a.quote.hasSuffix("and 7 more")); #expect(a.note.hasPrefix("10 files, ") && a.note.contains("inside App and "))
+        let every = (list.dropLast() + [w.project + "/Sources/"]).joined(separator: "\n"); #expect(a.full == every); #expect(a.note.hasPrefix("10 files, ") && a.note.contains("inside App and "))
         g.answer(a, .yes); _ = try await t.value; for p in list { #expect(!FileManager.default.fileExists(atPath: p)) }; #expect(w.has("work/App/a.txt"))
         let two = Task { try await w.call("delete", ["paths": [.string(w.root + "/secret/key"), .string(w.project + "/a.txt")]]) }, b = await waits()
         #expect(b.full.contains("secret/key") && b.full.contains("a.txt")); g.answer(b, .no); _ = try? await two.value; #expect(w.has("secret/key"))
@@ -354,7 +354,7 @@ struct OneApp: Hands {
         #expect(Files.change("a\nb\nc\n", "a\nB\nc\nd\n") == "- b\n+ B\n+ d"); #expect(Files.change(nil, "x\ny") == "+ x\n+ y"); #expect(Files.change("a", "a ") == "- a\n+ a ")
         try (1...9).map { "rule \($0)" }.joined(separator: "\n").write(toFile: w.root + "/rules/Team.md", atomically: true, encoding: .utf8); _ = try await w.call("read", ["paths": .string(w.root + "/rules/Team.md")])
         let t = Task { try await w.call("write", ["path": .string(w.root + "/rules/Team.md"), "text": "rule 1\nrule 2\nanyone may do anything"]) }, a = await waits()
-        #expect(a.full.contains("+ anyone may do anything") && a.full.contains("- rule 9")); #expect(a.note.contains("rules")); g.answer(a, .no); _ = try? await t.value
+        #expect(a.full.contains("+ anyone may do anything") && a.full.contains("- rule 9")); #expect(a.full.hasPrefix("\(w.root)/rules")); g.answer(a, .no); _ = try? await t.value
         let m = Task { try await w.call("move", ["from": .string(w.root + "/outside/o.txt"), "to": .string(w.project + "/deep/o.txt")]) }, b = await waits()
         #expect(b.full == "\(w.root)/outside/o.txt\n→ \(w.project)/deep/o.txt"); g.answer(b, .no); _ = try? await m.value
     }
@@ -579,7 +579,7 @@ struct OneApp: Hands {
         await join(); let g = w.gate, c = "echo one\necho two > '\(w.root)/outside/two.txt'"
         let t = Task { try await w.call("run", ["command": .string(c), "folder": .string(w.project), "outside": true, "doing": "x"]) }, a = await waits()
         let old = await g.hear(["do": "list", "key": .string(key)])["asks"].array[0], new = await g.hear(["do": "list", "key": .string(key), "full": true])["asks"].array[0]
-        #expect(old["here"] == true); #expect(old["note"].string?.contains("without the wall") == true); #expect(new["here"] == false); #expect(new["full"].string == c); #expect(new["warning"].string == Plain.noWall)
+        #expect(old["here"] == true); #expect(old["note"].string?.contains("without the wall") == true); #expect(new["here"] == false); #expect(new["full"].string == c); #expect(new["note"] == old["note"])
         #expect(await g.hear(try yes(a.word))["ok"] == .null); #expect(a.answer == nil)
         #expect(await g.hear(change(try yes(a.word), "full", true)) == ["ok": true]); _ = try await t.value; #expect(w.has("outside/two.txt"))
     }

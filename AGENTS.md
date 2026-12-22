@@ -7,6 +7,7 @@ Read `README.md` for what it is and `HANDOVER.md` for where it stands.
 - **Tightening is free, loosening needs a finger.** Anything that gives an agent more goes through `Desk.loosen` or `Gate.ask`.
 - If something can't be read or checked, it stays shut.
 - Facts in a request come from MacBridge. An agent's own words are shown as its own words.
+- **The design is locked at 1.0.0.** An update changes how MacBridge works, never how it looks: no new sizes, places, colours, fonts or lines on a screen. Only the owner unlocks it, by asking for that change. If a fix can't be made without touching the look, stop and ask first. Compare every page with its 1.0.0 picture before a release.
 - Text in the app is for people who don't code: short, plain, no jargon.
 - A change to `Places`, `Wall`, `Keep`, `Identity`, `Gate`, `Outside` or `relay` needs a test that tries to break it.
 - Build output goes in `$MACBRIDGE_BUILD`, never in the project. Take pictures with `MacBridge demo <page> <file.png>` before and after a change you can see.

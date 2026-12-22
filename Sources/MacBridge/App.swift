@@ -125,9 +125,9 @@ import SwiftUI
         if let window, window.isKeyWindow { desk.page = .gate; return }
         guard popup == nil else { return }
         popupAsk = a; desk.popupOpen = true; desk.stopListening()
-        let tall = 350 + Whole.extra(a)
-        let p = Panel(AskPanel(ask: a).environment(gate).environment(desk), size: NSSize(width: 620, height: tall), corner: 22)
-        if let s = NSScreen.main?.visibleFrame { p.setFrameOrigin(NSPoint(x: s.midX - 310, y: s.maxY - tall - 90)) }
+        let p = Panel(AskPanel(ask: a).environment(gate).environment(desk), size: NSSize(width: 620, height: 350), corner: 22)
+        p.allowsToolTipsWhenApplicationIsInactive = true      // rest the pointer on the text to read all of it
+        if let s = NSScreen.main?.visibleFrame { p.setFrameOrigin(NSPoint(x: s.midX - 310, y: s.maxY - 350 - 90)) }
         p.onKey = { [weak self] in self?.desk.active = $0 }
         p.passesKeysOn = true; p.orderFrontRegardless(); popup = p; desk.active = false
         // macOS only reads a finger for the window that has the keyboard. So the pop-up takes it at a quiet moment,

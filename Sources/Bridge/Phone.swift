@@ -40,7 +40,7 @@ extension Gate {
             // A page that can't show all of a request yet says so by not asking for it. Then the yes has to come from the Mac.
             return ["shut": .bool(shut), "push": .string(Push.key(folder) ?? ""), "asks": .array(asks.enumerated().map { i, a in
                 let who = agent(a.agent), new = m["full"].bool == true
-                return ["full": .string(new && i == 0 ? a.full : ""), "code": .bool(a.code), "warning": new ? a.warning.map { .string($0) } ?? .null : .null, "id": .string(a.word), "agent": .string(a.agent), "color": .string(who?.color ?? "#F0AE55"), "title": .string(a.title), "quote": .string(a.quote), "note": .string(new ? a.note : [a.note, a.warning].compactMap { $0 }.joined(separator: ". ")), "why": .string(a.why), "here": .bool(a.here || a.isLong && !new), "until": a.until.map { .number(($0.timeIntervalSince1970 * 1000).rounded()) } ?? .null]
+                return ["full": .string(new && i == 0 ? a.full : ""), "id": .string(a.word), "agent": .string(a.agent), "color": .string(who?.color ?? "#F0AE55"), "title": .string(a.title), "quote": .string(a.quote), "note": .string(a.note), "why": .string(a.why), "here": .bool(a.here || a.isLong && !new), "until": a.until.map { .number(($0.timeIntervalSince1970 * 1000).rounded()) } ?? .null]
             })]
         case "push":
             if let p = Push.Place(m["push"]), p != phones[i].place { phones[i].place = p; save() }

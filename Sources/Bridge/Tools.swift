@@ -101,14 +101,14 @@ public struct Toolbox: Sendable {
         func commit<T: Sendable>(_ act: @MainActor @Sendable () throws -> T) async throws -> T { try await gate.commit(name, stamp, act) }
         /// Carries on if it's free or the owner says yes. Otherwise throws. The owner always sees `full`, all of what will happen.
         /// It's made from the same values that are used afterwards, and what's too long to read can't be allowed.
-        func pass(_ access: Access, quote: String, note: String, full: String? = nil, code: Bool = false, warning: String? = nil, same: String? = nil) async throws {
+        func pass(_ access: Access, quote: String, note: String, full: String? = nil, same: String? = nil) async throws {
             switch access {
             case .free: return
             case .never(let m): throw Refusal(m)
             case .ask(let title):
                 let all = Plain.shown(full ?? quote), owner = await gate.settings.owner
                 guard all.count <= Plain.longest else { throw Refusal("That's too much for \(owner) to read in one request, so it can't be allowed. Split it into smaller steps.") }
-                let r = await gate.ask(name, title: Plain.clean(title), quote: Plain.clean(quote), note: Plain.clean(note, 1500), why: why, full: all, code: code, warning: warning, same: same)
+                let r = await gate.ask(name, title: Plain.clean(title), quote: Plain.clean(quote), note: Plain.clean(note), why: why, full: all, same: same)
                 guard r == .yes else { throw Refusal(await gate.refused(r)) }
                 try await still()
             }
@@ -166,7 +166,7 @@ public struct Toolbox: Sendable {
         var access = c.places.write(p), s = stat()
         if lstat(p, &s) == 0, s.st_mode & S_IFMT == S_IFREG, s.st_nlink > 1, access == .free { access = .ask("change a file that's also somewhere else") }
         let before = Files.modified(p)
-        try await c.pass(access, quote: d.quote, note: "\(d.note), in \(c.places.short((p as NSString).deletingLastPathComponent))", full: access == .free ? nil : Files.change(old, text), code: true)
+        try await c.pass(access, quote: d.quote, note: d.note, full: access == .free ? nil : c.places.short(p) + "\n" + Files.change(old, text))
         let draft = try Files.draft(text, for: p, places: c.places), kept: String?
         do {
             kept = try await c.commit {
@@ -207,7 +207,7 @@ public struct Toolbox: Sendable {
         guard access(from, F_OK) == 0 else { throw Refusal("There's nothing at \(c.places.short(from)).") }
         guard access(to, F_OK) != 0 || Places.fold(from) == Places.fold(to) else { throw Refusal("There's already something at \(c.places.short(to)). Give the full new path.") }
         guard !Places.inside(to, from) || Places.fold(from) == Places.fold(to) else { throw Refusal("A folder can't go inside itself.") }
-        for x in [from, to] { try await c.pass(c.places.write(x), quote: "\(base(from)) to \(c.places.short(to))", note: "Moves it, nothing is replaced", full: "\(c.places.short(from))\n→ \(c.places.short(to))", code: true, same: "move \(from) \(to)") }
+        for x in [from, to] { try await c.pass(c.places.write(x), quote: "\(base(from)) to \(c.places.short(to))", note: "Moves it, nothing is replaced", full: "\(c.places.short(from))\n→ \(c.places.short(to))", same: "move \(from) \(to)") }
         try await c.still()
         try Keep.makeFolder(for: to)
         try FileManager.default.moveItem(atPath: from, toPath: to)
@@ -227,10 +227,10 @@ public struct Toolbox: Sendable {
         let all = paths.map { c.places.short($0) + (Files.isFolder($0) ? "/" : "") }.joined(separator: "\n")
         let mine = paths.allSatisfy { c.scratch($0) && c.places.write($0) == .free }
         if forever, !mine {
-            try await c.pass(.ask("delete \(what) for good"), quote: paths.prefix(3).map(base).joined(separator: ", ") + (paths.count > 3 ? " and \(paths.count - 3) more" : ""), note: facts, full: all, code: true, warning: "This can't be taken back.")
+            try await c.pass(.ask("delete \(what) for good"), quote: paths.prefix(3).map(base).joined(separator: ", "), note: facts, full: all)
         } else {
             let risky = paths.map(c.places.write).filter { $0 != .free }
-            if let one = risky.first { try await c.pass(risky.allSatisfy { $0 == one } ? one : .ask("move \(what) to the trash"), quote: what, note: "Moves to the trash folder: \(facts)", full: all, code: true) }
+            if let one = risky.first { try await c.pass(risky.allSatisfy { $0 == one } ? one : .ask("move \(what) to the trash"), quote: what, note: "Moves to the trash folder: \(facts)", full: all) }
         }
         var kept: [String] = []
         for p in paths { try await c.still(); if forever || mine { try FileManager.default.removeItem(atPath: p) } else { kept.append(try c.keep.remove(p, topic: c.places.place(p))) } }
@@ -257,7 +257,7 @@ public struct Toolbox: Sendable {
                 checked = "Checked against known malware first. Nothing found."
             } else { checked = "The malware list couldn't be reached, so this wasn't checked." }
         }
-        if outside { try await c.pass(.ask(Plain.outside(command, place: place)), quote: command, note: "In \(c.places.short(folder))" + (checked.isEmpty ? "" : ". " + checked), full: command, code: true, warning: Plain.noWall) }
+        if outside { try await c.pass(.ask(Plain.outside(command, place: place)), quote: command, note: "In \(c.places.short(folder)). " + (checked.isEmpty ? "This runs without the wall." : checked), full: command) }
 
         let temp = NSTemporaryDirectory() + "MacBridge/\(ticket)-\(UUID().uuidString.prefix(6))"
         try FileManager.default.createDirectory(atPath: temp, withIntermediateDirectories: true)

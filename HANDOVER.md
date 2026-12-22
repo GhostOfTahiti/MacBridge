@@ -1,6 +1,6 @@
 # Where MacBridge stands
 
-**Version** 1.0.3. **Updated** 22-12-2026.
+**Version** 1.0.4. **Updated** 22-12-2026.
 
 ## Tested
 - 60 test groups on macOS 27.3 and 26 (the last one on GitHub's own Macs, after every change), with over 30 break-in attempts on a pretend Mac and eleven ways to fake a yes from a phone.

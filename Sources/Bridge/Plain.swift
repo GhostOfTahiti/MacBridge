@@ -24,7 +24,6 @@ enum Plain {
         return "run a command outside its folders"
     }
 
-    static let noWall = "This runs without the wall. It can read, change and delete anything you can on this Mac, and go online."
     /// More than this can't be read properly, so it can't be allowed either.
     static let longest = 20_000
 
