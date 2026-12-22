@@ -35,7 +35,10 @@ actor MacHands: Hands {
 
     private func get(_ e: AXUIElement, _ name: String) -> CFTypeRef? { var v: CFTypeRef?; return AXUIElementCopyAttributeValue(e, name as CFString, &v) == .success ? v : nil }
     private func element(_ v: CFTypeRef?) -> AXUIElement? { v.flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil } }
-    private func window(_ app: AXUIElement) -> AXUIElement? { element(get(app, kAXFocusedWindowAttribute)) ?? element(get(app, kAXMainWindowAttribute)) ?? (get(app, kAXWindowsAttribute) as? [AXUIElement])?.first }
+    private func window(_ app: AXUIElement) -> AXUIElement? {
+        for a in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] { if let w = element(get(app, a)) { return w } }
+        return (get(app, kAXWindowsAttribute) as? [AXUIElement])?.first
+    }
 
     private static let fields = [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXEnabledAttribute, kAXChildrenAttribute, kAXPlaceholderValueAttribute, kAXHelpAttribute]
     private static let useful: Set<String> = ["AXButton", "AXLink", "AXTextField", "AXTextArea", "AXComboBox", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXSlider", "AXStaticText", "AXHeading", "AXImage", "AXTab", "AXCell", "AXRow", "AXDisclosureTriangle", "AXIncrementor", "AXSwitch", "AXMenuItem"]
