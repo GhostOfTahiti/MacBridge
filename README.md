@@ -33,6 +33,12 @@ You know the routine. Upload the file. Paste the error. Download the new copy. D
 | "Sum up the PDFs in this folder" | You attach them one by one | It reads the whole folder |
 | "Put this in Notes" | Copy, switch, paste | It's in Notes, and you never left your window |
 
+## Your phone runs your Mac
+
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/cards/phone-still.svg"><img src="docs/cards/phone.svg" width="100%" alt="On a phone, somebody writes: Ask Ada to finish the plan. Kepler carries the message through the gate to the Mac, where Ada writes Plan.md. The phone then says: Done. It's on your Mac."></picture>
+
+**Write from the sofa. It happens on your Mac.** Tell ChatGPT on your phone, and it opens Claude on your Mac, hands over the job and tells you when it's done. Two AIs from two makers, working together, and you never touched the keyboard.
+
 ## Made for a whole team of AIs
 
 **Bring every account you have.** Your work ChatGPT and your personal one, Claude, Grok, Codex: in an app, in a browser or from your phone, they all work on the same Mac, together. One plans, one writes, one runs the tests. Everyone gets a name, a folder and powers of their own, and they take turns through one gate.
