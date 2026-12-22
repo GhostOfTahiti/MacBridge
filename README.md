@@ -35,6 +35,8 @@ You know the routine. Upload the file. Paste the error. Download the new copy. D
 
 ## Made for a whole team of AIs
 
+**Bring every account you have.** Your work ChatGPT and your personal one, Claude, Grok, Codex: in an app or in a browser, they all work on the same Mac, together. One plans, one writes, one runs the tests. Everyone gets a name, a folder and powers of their own, and they take turns through one gate.
+
 <table>
 <tr>
 <td width="50%" valign="top">
