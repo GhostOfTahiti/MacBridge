@@ -9,7 +9,7 @@
 
 **Your AI, on your real Mac.**
 
-Ask in the chat. It happens on your Mac.
+Ask from your phone. It happens on your Mac.
 
 <a href="https://github.com/GhostOfTahiti/MacBridge/releases/latest/download/MacBridge.zip"><img src="docs/download.svg" width="260" alt="Download for Mac"></a>
 
@@ -25,6 +25,14 @@ You know the routine. Upload the file. Paste the error. Download the new copy. D
 
 **MacBridge ends it.** ChatGPT, Claude, Grok and any AI with [MCP](https://modelcontextprotocol.io) can open your files, use your apps and run your Terminal, right on your own Mac. The real file, not a copy. You ask, and it's done.
 
+## Your phone runs your Mac
+
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/cards/phone-still.svg"><img src="docs/cards/phone.svg" width="100%" alt="On a phone, somebody writes: Ask Ada to finish the plan. Kepler carries the message through the gate to the Mac, where Ada writes Plan.md. The phone then says: Done. It's on your Mac."></picture>
+
+**You're on the sofa. Your AIs are at work.** Tell ChatGPT on your phone. It opens Claude on your Mac, types the message, sends it and reports back to you. ChatGPT isn't even open on the Mac. Two AIs from two makers, working together, and you're holding nothing but your phone.
+
+## Just say it
+
 | Just say | Without MacBridge | With MacBridge |
 |---|---|---|
 | "Fix the total in budget.xlsx" | Upload, wait, download, replace | Fixed and saved, right where it was |
@@ -32,12 +40,6 @@ You know the routine. Upload the file. Paste the error. Download the new copy. D
 | "Run the tests and fix what fails" | You carry every error back and forth | It runs, reads, fixes and runs again |
 | "Sum up the PDFs in this folder" | You attach them one by one | It reads the whole folder |
 | "Put this in Notes" | Copy, switch, paste | It's in Notes, and you never left your window |
-
-## Your phone runs your Mac
-
-<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/cards/phone-still.svg"><img src="docs/cards/phone.svg" width="100%" alt="On a phone, somebody writes: Ask Ada to finish the plan. Kepler carries the message through the gate to the Mac, where Ada writes Plan.md. The phone then says: Done. It's on your Mac."></picture>
-
-**Write from the sofa. It happens on your Mac.** Tell ChatGPT on your phone. It opens Claude on your Mac, types the message, sends it and reports back to you. ChatGPT isn't even open on the Mac. Two AIs from two makers, working together, and you're holding nothing but your phone.
 
 ## Made for a whole team of AIs
 
