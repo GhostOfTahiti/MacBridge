@@ -4,7 +4,7 @@
 
 ## Install
 
-You need an Apple silicon Mac with macOS 15 or later, and Touch ID.
+You need an Apple silicon Mac with macOS 26 or later, and Touch ID.
 
 1. Download [MacBridge.zip](https://github.com/GhostOfTahiti/MacBridge/releases/latest/download/MacBridge.zip). Safari unpacks it by itself. In other browsers, open the zip.
 2. Open MacBridge. macOS says it can't check the app. Press **Done**, not the blue **Move to Trash**.
@@ -150,7 +150,7 @@ scripts/signing.sh         # once: a private signature, so macOS remembers your 
 scripts/build.sh install   # builds the app and opens it
 ```
 
-`scripts/build.sh test` runs the tests, which include more than 30 break-in attempts on a pretend Mac. They pass on macOS 27, 26 and 15. The windows and Touch ID have only been used on 27.
+`scripts/build.sh test` runs the tests, which include more than 30 break-in attempts on a pretend Mac. They pass on macOS 27 and 26. The windows and Touch ID have only been used on 27.
 
 It's Swift, with no outside packages. The address is one JavaScript file and one page, because that's what Cloudflare runs.
 

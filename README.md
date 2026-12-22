@@ -13,7 +13,7 @@ Ask from your phone. It happens on your Mac.
 
 <a href="https://github.com/GhostOfTahiti/MacBridge/releases/latest/download/MacBridge.zip"><img src="docs/download.svg" width="260" alt="Download for Mac"></a>
 
-Free and open source, for Apple silicon Macs with macOS 15 or later
+Free and open source, for Apple silicon Macs with macOS 26 or later
 
 [![Tests](https://github.com/GhostOfTahiti/MacBridge/actions/workflows/tests.yml/badge.svg)](https://github.com/GhostOfTahiti/MacBridge/actions/workflows/tests.yml)
 [![Release](https://img.shields.io/github/v/release/GhostOfTahiti/MacBridge?style=flat&label=release&labelColor=110E19&color=6A35D6)](https://github.com/GhostOfTahiti/MacBridge/releases/latest)

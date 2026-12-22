@@ -62,7 +62,7 @@ struct HistoryPage: View {
             HStack(spacing: 16) {
                 Text(d.at.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute())).type(14, .regular, Look.quiet).monospacedDigit().frame(width: 44, alignment: .leading)
                 Coin(agent: gate.agent(d.agent) ?? .init(name: d.agent, role: "", group: "", color: "#948DAA"), size: 34, gap: 2, ring: 2)
-                (Text(d.agent).font(.custom("ZenKakuGothicNew-Bold", fixedSize: 15)) + Text(" \(d.what)" + (d.count > 1 ? ", \(d.count) times" : ""))).type(15).lineLimit(1)
+                Text("\(Text(d.agent).font(.custom("ZenKakuGothicNew-Bold", fixedSize: 15))) \(d.what + (d.count > 1 ? ", \(d.count) times" : ""))").type(15).lineLimit(1)
                 Spacer(minLength: 0)
             }.padding(.horizontal, 14).frame(height: 58)
         }.buttonStyle(Row(on: on))
@@ -149,7 +149,7 @@ struct AgentCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 30) {
                 Button(action: choose) { Coin(agent: agent, size: 116, gap: 5, ring: 4).padding(9) }.buttonStyle(.plain).focusEffectDisabled().pressable().accessibilityLabel("Choose a photo")
-                    .dropDestination(for: Data.self) { d, _ in d.first.flatMap(NSImage.init(data:)).map { set($0) } ?? false }
+                    .dropDestination(for: Data.self) { d, _ -> Bool in d.first.flatMap(NSImage.init(data:)).map { set($0) } ?? false }
                 VStack(alignment: .leading, spacing: 10) {
                     field("Name", $agent.name); field("What it does", $agent.role); field("Group", $agent.group)
                     if taken { Text("There's already a \(agent.trimmed.name). Each agent needs its own name.").type(14, .regular, Look.amber) }

@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "MacBridge",
-    platforms: [.macOS(.v15)],
+    platforms: [.macOS("26.0")],
     targets: [
         .target(name: "Bridge"),
         .executableTarget(name: "MacBridge", dependencies: ["Bridge"]),

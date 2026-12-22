@@ -128,7 +128,7 @@ final class Job: @unchecked Sendable {
         posix_spawn_file_actions_addopen(&files, 0, "/dev/null", O_RDONLY, 0)
         posix_spawn_file_actions_adddup2(&files, ends[1], 1)
         posix_spawn_file_actions_adddup2(&files, ends[1], 2)
-        posix_spawn_file_actions_addchdir_np(&files, folder)
+        posix_spawn_file_actions_addchdir(&files, folder)
         posix_spawnattr_setflags(&how, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT))
         posix_spawnattr_setpgroup(&how, 0)
         let argv = arguments.map { strdup($0) } + [nil], envp = env.map { strdup("\($0)=\($1)") } + [nil]
