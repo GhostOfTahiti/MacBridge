@@ -4,7 +4,7 @@
 
 ## Tested
 - 43 test groups on macOS 27.3, 15 and 26 (the last two on GitHub's own Macs, after every change), with over 30 break-in attempts on a pretend Mac and eleven ways to fake a yes from a phone.
-- In daily use on a MacBook Air M4: agents in Codex, Claude, ChatGPT, Grok and Cursor; risky requests answered by Touch ID; reading, searching, writing, deleting and commands through the real door.
+- In real use on a MacBook Air M4: agents in Codex, Claude, ChatGPT, Grok and Cursor; risky requests answered by Touch ID; reading, searching, writing, deleting and commands through the real door.
 - Saying yes from a real iPhone: joined from the Home Screen, buzzed, and allowed with Face ID.
 - The real download on macOS 27.3: Open Anyway, then replacing 0.9.0 with 1.0.0. The team, approvals, address and phone stayed.
 - Using a Mac app's buttons in the background, without taking the owner's focus.
