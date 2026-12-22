@@ -2,14 +2,14 @@
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/film-still.png">
-  <img src="docs/film.webp" width="100%" alt="A short film. A purple gate stands in front of the moon, over dark water. Agents Kepler and Juno walk through it. Ada stops at an amber bar, because it wants to delete the Documents folder, and gets a no. Kepler's request is allowed from a phone. One click shuts the gate. The last line reads: Only your finger says yes.">
+  <img src="docs/film.webp" width="100%" alt="A short film. Somebody types into a chat: Fix budget.xlsx on my Mac. The answer is: I can't open files on your Mac. A purple gate appears in front of the moon, over dark water, with the words MacBridge, now your AI can use your real Mac. Agents walk through the gate. Ada opens budget.xlsx, repairs the total and saves it on the Mac. A phone shows that only risky things ask first. The last lines read: ChatGPT, Claude, Grok, and any AI with MCP. One Mac. Give your AI a Mac. One touch lets them in.">
 </picture>
 
 # MacBridge
 
-**Let AI agents work on your Mac. Only your finger says yes.**
+**Your AI, on your real Mac.**
 
-[Download](https://github.com/GhostOfTahiti/MacBridge/releases/latest/download/MacBridge.zip) &nbsp;·&nbsp; [Start in three steps](#start-in-three-steps) &nbsp;·&nbsp; [How it works](#how-it-works) &nbsp;·&nbsp; [What it can't do](#what-it-cant-do) &nbsp;·&nbsp; [Questions](#questions)
+[Download](https://github.com/GhostOfTahiti/MacBridge/releases/latest/download/MacBridge.zip) &nbsp;·&nbsp; [Start in three steps](#start-in-three-steps) &nbsp;·&nbsp; [Connect the AI in your browser](#connect-the-ai-in-your-browser) &nbsp;·&nbsp; [Safety](#you-stay-in-charge) &nbsp;·&nbsp; [Questions](#questions)
 
 [![Tests](https://github.com/GhostOfTahiti/MacBridge/actions/workflows/tests.yml/badge.svg)](https://github.com/GhostOfTahiti/MacBridge/actions/workflows/tests.yml)
 [![Release](https://img.shields.io/github/v/release/GhostOfTahiti/MacBridge?style=flat&label=release&labelColor=110E19&color=6A35D6)](https://github.com/GhostOfTahiti/MacBridge/releases/latest)
@@ -19,15 +19,17 @@
 
 </div>
 
-AI agents are most useful when they can touch your real files, apps and Terminal. That's also when one wrong command hurts. MacBridge is a gate between them and your Mac. Claude, ChatGPT, Codex, Grok and any other app that speaks [MCP](https://modelcontextprotocol.io) can do real work in the folders you choose. Everything risky stops at the gate and asks you.
+The AI in your browser is brilliant, but by itself it can't open one file on your Mac. So you upload, paste, download, and do it all again.
 
-| | An agent with your Terminal | The same agent through MacBridge |
+With MacBridge you ask in the chat, and it happens on your Mac. In your own folders, your own apps and your own Terminal, on the real files instead of copies. It works with ChatGPT, Claude and Grok on the web, with Codex, Claude and Cursor on your Mac, and with any other AI that can add its own [MCP](https://modelcontextprotocol.io) server.
+
+| You ask | The AI in your browser, by itself | With MacBridge |
 |---|---|---|
-| Saves files in its project | Does it | Does it |
-| Runs `rm -rf ~/Documents` | Your documents are gone | The wall stops it. If it asks to go further, you see the exact command |
-| Opens your SSH keys | Reads them | Blocked |
-| Sends code to GitHub | Does it | Asks you first |
-| You're out for lunch | Carries on with everything | Carries on in its folders. Risky things wait, or ask your phone |
+| "Fix the total in budget.xlsx" | You upload it, then download a new copy | Opens the real file, fixes it, saves it |
+| "Sort my Downloads" | Tells you how to do it | Does it |
+| "Run the tests and fix what fails" | You carry every error back to the chat | Runs them, reads the errors, tries again |
+| "Sum up the PDFs in this folder" | You attach them one by one | Reads the folder |
+| "Put this in Notes" | You copy and paste | Opens Notes and writes it, behind what you're doing |
 
 ## See it work
 
@@ -35,26 +37,24 @@ AI agents are most useful when they can touch your real files, apps and Terminal
 <tr>
 <td width="50%" valign="top">
 <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/cards/yes-still.svg"><img src="docs/cards/yes.svg" width="100%" alt="Kepler wants to come in. A finger on the sensor lifts the bar, and Kepler walks through the gate."></picture>
-<br><b>One yes per agent.</b> You let each agent in once, with Touch ID. MacBridge knows its app by the maker's digital signature, so there's no password or key to copy or lose.
+<br><b>One touch lets them in.</b> Each agent needs your finger once. MacBridge then knows its app by the maker's digital signature, so there's no password or key to copy or lose.
 </td>
 <td width="50%" valign="top">
-<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/cards/wall-still.svg"><img src="docs/cards/wall.svg" width="100%" alt="Ada tries to leave its project for the Documents folder. The wall stops it, and it carries on inside."></picture>
-<br><b>A wall made by macOS.</b> Commands run in Apple's own sandbox. They can't change files outside their project, open your private files or control apps, and they only get the internet when they ask for it.
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/cards/turns-still.svg"><img src="docs/cards/turns.svg" width="100%" alt="Ada writes in Notes while Juno waits. When Ada is done, they swap."></picture>
+<br><b>Many agents, one Mac.</b> They take turns in each app, and hear when somebody else just changed the same file. You keep your keyboard, and see who's doing what.
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/cards/safe-still.svg"><img src="docs/cards/safe.svg" width="100%" alt="An agent deletes a file. It lands in the trash folder, and the owner puts it back."></picture>
-<br><b>Nothing is lost.</b> Before a command changes files, MacBridge takes an instant copy of the project. Whatever gets deleted or replaced goes to your trash folder, however it was done.
+<br><b>Nothing gets lost.</b> Whatever an agent deletes or replaces goes to your trash folder, ready to put back. Before a command changes files, MacBridge takes an instant copy of the project.
 </td>
 <td width="50%" valign="top">
-<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/cards/turns-still.svg"><img src="docs/cards/turns.svg" width="100%" alt="Ada writes in Notes while Juno waits. When Ada is done, they swap."></picture>
-<br><b>Agents take turns.</b> One at a time per app, and a warning when somebody else just changed the same file. You keep your keyboard: agents work behind what you're doing.
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/cards/wall-still.svg"><img src="docs/cards/wall.svg" width="100%" alt="Ada tries to leave its project for the Documents folder. The wall stops it, and it carries on inside."></picture>
+<br><b>Work stays in its project.</b> Commands run in Apple's own sandbox, made by macOS. They change the project they're in, and leave the rest of your Mac alone.
 </td>
 </tr>
 </table>
-
-**Risky things ask first,** in plain words: sending code to GitHub, deleting for good, installing for the whole Mac, changing a folder you guard, using a new app. And **Shut the gate** stops every agent at once.
 
 ## Start in three steps
 
@@ -68,9 +68,36 @@ You need an Apple silicon Mac with macOS 15 or later, and Touch ID.
 
 You see this because MacBridge isn't registered with Apple, which costs $99 a year. [Apple explains the warning here](https://support.apple.com/102445). If you'd rather trust the code than the download, [build it yourself](#build-it-yourself).
 
-**3. Let your first agent in.** Give the agent a name and press the app it lives in: Codex, Claude, Claude Code or Antigravity. Quit that app, open it again, and tell the agent to use MacBridge. The first time it knocks, you touch the sensor. That's it.
+**3. Let your first agent in.** Give it a name and press the app it lives in: Codex, Claude, Claude Code or Antigravity. Quit that app, open it again, and tell the agent to use MacBridge. The first time it knocks, you touch the sensor. That's it.
+
+In **Setup**, press **Add a folder** for every place your agents may work freely. For another app on your Mac, use this in its MCP settings:
+
+```
+/Applications/MacBridge.app/Contents/MacOS/MacBridge connect <agent's name>
+```
 
 To update, download the new version and open it. It offers to replace the old one and keeps your team, folders and history.
+
+## Connect the AI in your browser
+
+ChatGPT, Claude and Grok on the web run on their makers' computers, so they need an address to find your Mac. You set it up once, and it's yours.
+
+**You need**
+- A domain on a free [Cloudflare](https://www.cloudflare.com) account, and [Node.js](https://nodejs.org) on your Mac.
+- An AI account that can add its own connector. Claude can on [every plan](https://support.claude.com/en/articles/11175166), including the free one. In ChatGPT it depends on your plan, so look for **Add custom MCP server** under [Plugins](https://chatgpt.com/plugins). In Grok it's under [Connectors](https://grok.com/connectors), **New Connector**, **Custom**. Any other AI that takes a custom MCP server works the same way.
+
+**1. Put your address online.** It opens Cloudflare in your browser to sign in.
+
+```sh
+git clone https://github.com/GhostOfTahiti/MacBridge && cd MacBridge
+scripts/address.sh macbridge.example.com
+```
+
+**2. Tell MacBridge.** Open **Setup**, type the address and press **Use it**.
+
+**3. Let your AI in.** Press **Connect an agent** and paste the link it shows into your AI's connector settings. For ten minutes, and only then, new apps may ask. The page and your Mac show the same number, and your finger lets it in.
+
+Your Mac has to be on and awake while they work. What an agent reads or sends goes through your address, encrypted on the way. The address keeps no files and no messages. Whoever controls your Cloudflare account could speak as your agents, so turn on two-step sign-in there.
 
 ## A look inside
 
@@ -80,21 +107,48 @@ To update, download the new version and open it. It offers to replace the old on
 
 <table>
 <tr>
-<td width="56%" valign="top"><img src="docs/team.png" width="100%" alt="The Team page: seven agents, each with a coloured ring, a job, and whether they have a way in."><br><b>Your team.</b> Give every agent a name, a job and a photo, and switch off what it doesn't need.</td>
+<td width="56%" valign="top"><img src="docs/team.png" width="100%" alt="The Team page: seven agents, each with a coloured ring, a job, and whether they have a way in."><br><b>Your team.</b> Give every agent a name, a job and a photo, and choose what each one can use.</td>
 <td width="44%" valign="top"><img src="docs/ask.png" width="100%" alt="A request: Ada wants to change your Agents rules. Touch to allow, or press Don't allow."><br><b>A request.</b> What will happen, in plain words. The agent's own reason is marked as its own.</td>
 </tr>
 </table>
 
 Everyone in these pictures is made up.
 
-## Who it's for
-
-- **You use Claude or ChatGPT for real work** and want it to open, write and tidy your actual files, not copies pasted into a chat.
-- **You write code with Codex, Cursor or Claude** and want them to run commands without holding your breath.
-- **You run several agents** and want to see who's doing what, in one place.
-- **You leave agents working** while you're out, and want the risky moments to wait for you.
-
 ## How it works
+
+```mermaid
+sequenceDiagram
+    participant Y as You
+    participant C as Your AI,<br/>in the browser
+    participant G as MacBridge
+    participant M as Your real Mac
+    Y->>C: Fix the total in budget.xlsx
+    C->>G: Open it, repair it, save it
+    G->>M: Works in the folders you chose
+    M-->>G: The real file, saved
+    G-->>C: Done
+    C-->>Y: Fixed. The total is 26,900
+```
+
+<details>
+<summary><b>What agents can use</b></summary>
+<br>
+
+| Power | Tools |
+|---|---|
+| Files | `read` `find` `write` `edit` `move` `delete` |
+| Terminal | `run` |
+| Apps | `look` `use` |
+| Chrome | `chrome` |
+| Always | `team` (who's working where), `wait` (pick up a slow answer) |
+
+You can switch each power off for each agent. Reading pages in Chrome still needs trying on a real Mac.
+
+</details>
+
+<details>
+<summary><b>The way a request travels</b></summary>
+<br>
 
 ```mermaid
 flowchart LR
@@ -118,7 +172,17 @@ flowchart LR
     class N no
 ```
 
-A risky request, from knock to answer:
+</details>
+
+## You stay in charge
+
+Agents work freely in the folders you choose. Only risky things ask first: sending code to GitHub, deleting for good, installing for the whole Mac, changing a folder you guard, using a new app. You answer with Touch ID, or [with your phone](#say-yes-from-your-phone) when you're out. **Shut the gate** stops every agent at once.
+
+The facts in a request come from MacBridge, never from the agent. If something can't be read or checked, the gate stays shut.
+
+<details>
+<summary><b>A risky request, from knock to answer</b></summary>
+<br>
 
 ```mermaid
 sequenceDiagram
@@ -139,47 +203,12 @@ sequenceDiagram
     end
 ```
 
-The facts in a request come from MacBridge, never from the agent. If something can't be read or checked, the gate stays shut.
-
-<details>
-<summary><b>What agents can use</b></summary>
-<br>
-
-| Power | Tools |
-|---|---|
-| Files | `read` `find` `write` `edit` `move` `delete` |
-| Terminal | `run` |
-| Apps | `look` `use` |
-| Chrome | `chrome` |
-| Always | `team` (who's working where), `wait` (pick up a slow answer) |
-
-You can switch each power off for each agent. For an app that has no button in MacBridge, use this command in its MCP settings:
-
-```
-/Applications/MacBridge.app/Contents/MacOS/MacBridge connect <agent's name>
-```
-
 </details>
 
-<details>
-<summary><b>Agents from the internet: ChatGPT, Claude and Grok on the web</b></summary>
-<br>
-
-They run on their makers' computers, so they need an address to find your Mac. You run it yourself, on a free Cloudflare account that holds your domain. You need [Node.js](https://nodejs.org) and this repository on your Mac.
-
-```sh
-git clone https://github.com/GhostOfTahiti/MacBridge && cd MacBridge
-scripts/address.sh macbridge.example.com   # signs in to Cloudflare, puts it online
-```
-
-Then open **Setup**, type the address and press **Use it**. To let an app in, press **Connect an agent** and paste the link it shows into the app's connector settings. For ten minutes, and only then, new apps may ask. The page and your Mac show the same number, and your finger lets it in.
-
-What an agent reads or sends goes through this address, encrypted on the way. The address keeps no files and no messages. Whoever controls your Cloudflare account could speak as your agents, so turn on two-step sign-in there. Risky things still need your finger.
-
-</details>
+### Say yes from your phone
 
 <details>
-<summary><b>Saying yes from your phone</b></summary>
+<summary><b>How it works, and what you need</b></summary>
 <br>
 
 <img src="docs/phone.png" alt="The same request on a phone, answered with Face ID" width="240" align="right">
@@ -194,6 +223,16 @@ It needs iOS 16.4 or newer, or Chrome on Android. New apps can only be let in at
 
 </details>
 
+### Good to know
+
+> [!IMPORTANT]
+> MacBridge guards what goes **through** it. An AI app's own terminal and file tools aren't covered, so switch those off in the app if you want everything to pass the gate.
+
+- Inside the wall, an agent can read ordinary files and may go online. Private files such as keys are blocked, but don't keep secrets in ordinary documents.
+- Once you allow an agent to use an app, it can do what you can do there. Buttons that send, pay or delete still ask, as long as their name says so.
+
+Found a way around the gate? Please report it privately, see [SECURITY.md](SECURITY.md).
+
 ## What leaves your Mac
 
 No account, no tracking, and nothing is sent to the maker of MacBridge. Only this goes out:
@@ -204,17 +243,13 @@ No account, no tracking, and nothing is sent to the maker of MacBridge. Only thi
 
 MacBridge doesn't look for updates by itself. To hear about them, press **Watch**, **Custom**, **Releases** at the top of this page.
 
-## What it can't do
-
-> [!IMPORTANT]
-> MacBridge guards what goes **through** it. An AI app's own terminal and file tools aren't covered, so switch those off in the app if you want everything to pass the gate.
-
-- Inside the wall, an agent can read ordinary files and may go online. Private files are blocked, but don't keep secrets in ordinary documents.
-- Once you allow an agent to use an app, it can do what you can do there. Buttons that send, pay or delete still ask, as long as their name says so.
-
-Found a way around the gate? Please report it privately, see [SECURITY.md](SECURITY.md).
-
 ## Questions
+
+<details>
+<summary><b>Doesn't ChatGPT or Claude already do this?</b></summary>
+<br>
+Their own desktop apps can work on your computer, each for its own AI. MacBridge gives all your agents one place: the ones in your browser and the ones in apps, from different makers, with one team, one trash folder and one gate.
+</details>
 
 <details>
 <summary><b>Is it free?</b></summary>
@@ -225,7 +260,7 @@ Yes, and the code is open. Only agents on the web need something extra: a domain
 <details>
 <summary><b>Which apps have been tried?</b></summary>
 <br>
-Agents in Codex, Claude, ChatGPT, Grok and Cursor have worked through it. Claude Code and Antigravity have their own button but haven't been tried for real yet. If you try one, please say how it went.
+Agents in Codex, Claude, ChatGPT, Grok and Cursor have worked through it. Claude Code and Antigravity have their own button but haven't been tried for real yet, and neither have other AIs that take a custom MCP server, such as Perplexity or Le Chat. If you try one, please say how it went.
 </details>
 
 <details>
@@ -299,7 +334,7 @@ Bug reports, ideas and code are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says
 ## Credits
 
 - The water uses the wave and reflection maths from [gokayfem/shader-skills](https://github.com/gokayfem/shader-skills) (MIT).
-- Type: [Zen Kaku Gothic New](https://github.com/googlefonts/zen-kakugothic) (SIL Open Font License, in `Resources/Fonts/OFL.txt`), cut down to Latin letters. The command in the film is set in [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (SIL Open Font License).
+- Type: [Zen Kaku Gothic New](https://github.com/googlefonts/zen-kakugothic) (SIL Open Font License, in `Resources/Fonts/OFL.txt`), cut down to Latin letters.
 - Known malware list: [OSV.dev](https://osv.dev).
 - Logo, icon, brushwork and film: made for MacBridge. The film shows the app's demo team, and its water is the app's own.
 
