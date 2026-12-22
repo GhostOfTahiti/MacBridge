@@ -2,6 +2,7 @@
 
 ## 1.0.3, 22-12-2026
 - **Touch ID works right away, also on long requests.** You no longer have to scroll to the end first. The whole text is still there to scroll, and the card says how many more lines are below.
+- **The same on your phone.** Face ID works right away, and a danger now stands on top of the request. The app stays the same. If you use a phone, put your address online again with `scripts/address.sh`.
 - **Needs macOS 26 or later.** On macOS 15, stay with 1.0.2.
 
 ## 1.0.2, 22-12-2026
