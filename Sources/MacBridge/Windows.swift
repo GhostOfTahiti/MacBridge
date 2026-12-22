@@ -240,7 +240,7 @@ struct AskPanel: View {
                             Circle().stroke(Color(hex: "#2A2140"), lineWidth: 4)
                             Circle().trim(from: 0, to: ask.until.map { max(0, $0.timeIntervalSinceNow / 120) } ?? 1).stroke(Color(hex: a.color), style: .init(lineWidth: 4, lineCap: .round)).rotationEffect(.degrees(-90)).animation(.linear(duration: 1), value: ask.until?.timeIntervalSinceNow)
                         }
-                    }.padding(2).frame(width: 208, height: 208)
+                    }.geometryGroup().padding(2).frame(width: 208, height: 208)
                     Coin(agent: a, size: 188, gap: 0, ring: 0).frame(width: 208, height: 208)
                     Sensor(popup: true).frame(width: 40, height: 40).offset(x: -14, y: -14)
                     Button { Task { await desk.allow(ask) } } label: { Finger(on: desk.touching == ask.id || ask.answer == .yes) }
@@ -249,17 +249,19 @@ struct AskPanel: View {
                 Text(ask.answer != nil ? " " : desk.missed || !desk.active ? "Press the moon" : "Touch to allow").type(16, .medium).padding(.top, 22)
                 if ask.answer == nil { Left(ask: ask) } else { Text(" ").type(14) }
             }.frame(width: 208)
-            VStack(alignment: .leading, spacing: 0) {
-                if let r = ask.answer {
-                    Spacer()
-                    Text(r == .yes ? "Allowed this once" : r == .no ? "Not allowed" : r == .stopped ? "Cancelled" : "Time ran out").type(25, .medium)
-                    Text(r == .yes ? "\(ask.agent) has been told." : "\(ask.agent) has been told. Nothing changed.").type(16, .regular, Look.soft).padding(.top, 8)
-                    Spacer()
-                } else {
+            // The question keeps its place after the answer, so the photo and its ring don't move.
+            ZStack {
+                VStack(alignment: .leading, spacing: 0) {
                     Text("\(ask.agent) wants to \(ask.title)").type(25, .medium).lineLimit(3).minimumScaleFactor(0.75).fixedSize(horizontal: false, vertical: true)
                     Facts(ask: ask, fill: Look.raised).padding(.top, 14)
                     Spacer(minLength: 12)
                     Button("Don't allow") { desk.refuse(ask) }.buttonStyle(Quiet())
+                }.opacity(ask.answer == nil ? 1 : 0).allowsHitTesting(ask.answer == nil).accessibilityHidden(ask.answer != nil)
+                if let r = ask.answer {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(r == .yes ? "Allowed this once" : r == .no ? "Not allowed" : r == .stopped ? "Cancelled" : "Time ran out").type(25, .medium)
+                        Text(r == .yes ? "\(ask.agent) has been told." : "\(ask.agent) has been told. Nothing changed.").type(16, .regular, Look.soft)
+                    }
                 }
             }.frame(width: 300)
         }
