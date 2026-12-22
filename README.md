@@ -68,6 +68,8 @@ You know the routine. Upload the file. Paste the error. Download the new copy. D
 </tr>
 </table>
 
+**Want them to work as one team, with a leader?** [Meet Task Force](docs/task-force.md).
+
 ## See everyone at work
 
 <p align="center"><img src="docs/gate.png" width="100%" alt="The main window. On the left, Kepler, Ada and Juno with what each is doing. On the right, the gate and the moon over water, with a line of light for every five minutes of work."></p>
