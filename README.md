@@ -37,7 +37,7 @@ You know the routine. Upload the file. Paste the error. Download the new copy. D
 
 <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/cards/phone-still.svg"><img src="docs/cards/phone.svg" width="100%" alt="On a phone, somebody writes: Ask Ada to finish the plan. Kepler carries the message through the gate to the Mac, where Ada writes Plan.md. The phone then says: Done. It's on your Mac."></picture>
 
-**Write from the sofa. It happens on your Mac.** Tell ChatGPT on your phone, and it opens Claude on your Mac, hands over the job and tells you when it's done. Two AIs from two makers, working together, and you never touched the keyboard.
+**Write from the sofa. It happens on your Mac.** Tell ChatGPT on your phone. It opens Claude on your Mac, types the message, sends it and reports back to you. ChatGPT isn't even open on the Mac. Two AIs from two makers, working together, and you're holding nothing but your phone.
 
 ## Made for a whole team of AIs
 
