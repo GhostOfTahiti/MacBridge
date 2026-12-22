@@ -13,12 +13,12 @@ enum Look {
 
     static func file(_ name: String) -> URL { (Bundle.main.resourceURL ?? URL(fileURLWithPath: ".")).appendingPathComponent(name) }
     static func image(_ name: String) -> NSImage { NSImage(contentsOf: file(name)) ?? NSImage() }
-    static let torii = image("torii.png"), bar = image("bar.png"), logo = image("logo.png")
+    @MainActor static let torii = image("torii.png"), bar = image("bar.png"), logo = image("logo.png")
     /// The gate alone in the logo's own purple, without the empty edge around it. For the menu bar.
-    static let smallGate: NSImage = {
-        let i = torii.size, k = i.width / 1314, cut = NSRect(x: 43 * k, y: i.height - 1078 * k, width: 1228 * k, height: 1043 * k)
+    @MainActor static let smallGate: NSImage = {
+        let art = torii, i = art.size, k = i.width / 1314, cut = NSRect(x: 43 * k, y: i.height - 1078 * k, width: 1228 * k, height: 1043 * k)
         return NSImage(size: NSSize(width: 150, height: 127), flipped: false) { r in
-            torii.draw(in: r, from: cut, operation: .sourceOver, fraction: 1); NSColor(rgb: 0x4B1FB0).set(); r.fill(using: .sourceAtop); return true
+            art.draw(in: r, from: cut, operation: .sourceOver, fraction: 1); NSColor(rgb: 0x4B1FB0).set(); r.fill(using: .sourceAtop); return true
         }
     }()
 

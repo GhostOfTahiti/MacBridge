@@ -172,12 +172,12 @@ import SwiftUI
     /// The logo in its own colours, so it reads on a light and on a dark menu bar. The moon turns amber when
     /// somebody needs a yes, and grey behind a bar when the gate is shut.
     private func drawIcon() {
-        let shut = gate.shut, waiting = !gate.asks.isEmpty && !shut
+        let shut = gate.shut, waiting = !gate.asks.isEmpty && !shut, logo = Look.smallGate
         let moon = shut ? [0x968FAA, 0x6E6782] : waiting ? [0xFFE2AA, 0xF0AE55] : [0xF0E9FF, 0xC6AFFB]
         icon.button?.image = NSImage(size: NSSize(width: 21, height: 18), flipped: false) { r in
             let m = NSRect(x: r.midX - 8.75, y: 0.25, width: 17.5, height: 17.5)
             NSGradient(colors: moon.map(NSColor.init(rgb:)))?.draw(in: NSBezierPath(ovalIn: m), angle: -90)
-            Look.smallGate.draw(in: NSRect(x: r.midX - 7.5, y: r.midY - 6.4, width: 15, height: 12.7))
+            logo.draw(in: NSRect(x: r.midX - 7.5, y: r.midY - 6.4, width: 15, height: 12.7))
             if shut { NSColor(rgb: 0xF0AE55).set(); NSBezierPath(roundedRect: NSRect(x: 0.5, y: r.midY - 1.2, width: r.width - 1, height: 2.4), xRadius: 1.2, yRadius: 1.2).fill() }
             return true
         }

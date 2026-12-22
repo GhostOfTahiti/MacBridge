@@ -12,7 +12,7 @@ struct World {
     @MainActor init(powers: Set<Power> = Set(Power.allCases)) throws {
         let t = NSHomeDirectory() + "/Library/Caches/MacBridge-tests/\(UUID().uuidString)"   // not a temporary folder: those are open to every command
         for d in ["work/App/Sources", "rules", "secret", "outside", "trash", "support", "home/Desktop", "home/Library", "home/.ssh"] { try FileManager.default.createDirectory(atPath: t + "/" + d, withIntermediateDirectories: true) }
-        root = realpath(t, nil).map { defer { free($0) }; return String(cString: $0) }!
+        let real = realpath(t, nil)!; root = String(cString: real); free(real)
         for (f, x) in ["work/App/a.txt": "one\ntwo\n", "work/App/Sources/b.txt": "bee\n", "rules/Team.md": "Kepler\n", "secret/key": "s3cret\n", "outside/o.txt": "out\n", "home/Desktop/x.txt": "mine\n"] { try x.write(toFile: root + "/" + f, atomically: true, encoding: .utf8) }
         gate = Gate(folder: root + "/support", person: root + "/home")
         gate.change(Settings(owner: "Sam", work: [root + "/work"], guarded: [.init(path: root + "/rules", label: "your rules")], secret: [root + "/secret"], trash: root + "/trash"))

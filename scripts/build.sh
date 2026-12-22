@@ -17,7 +17,7 @@ bin="$(swift build -c release $swift --show-bin-path)"
 new="$out/new/MacBridge.app"; rm -rf "$out/new"; mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources"
 cp "$bin/MacBridge" "$new/Contents/MacOS/"
 cp -R Resources/Fonts Resources/*.png Resources/water.metal Resources/AppIcon.icns "$new/Contents/Resources/"
-sed -e "s/@VERSION@/$(<VERSION)/" -e "s/@BUILD@/$(git rev-list --count HEAD 2>/dev/null || echo 1)/" Resources/Info.plist > "$new/Contents/Info.plist"
+sed "s/@VERSION@/$(<VERSION)/" Resources/Info.plist > "$new/Contents/Info.plist"
 
 # macOS remembers permissions by signature. scripts/signing.sh makes one that stays the same; without it the app still
 # runs, but macOS asks for the permissions again after every build.
