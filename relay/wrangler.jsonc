@@ -1,0 +1,13 @@
+{
+  // Put online with scripts/address.sh, which adds the address and this Mac's public key.
+  "name": "macbridge",
+  "main": "worker.js",
+  "rules": [{ "type": "Data", "globs": ["**/*.png"] }],
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "durable_objects": { "bindings": [{ "name": "GATE", "class_name": "Gate" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Gate"] }],
+  // Only errors are kept, never who asked for what.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } }
+}

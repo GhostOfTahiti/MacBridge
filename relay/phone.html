@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>MacBridge</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#050407">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/phone.webmanifest?c=CODE">
+<link rel="apple-touch-icon" href="/phone-icon.png">
+<link rel="icon" href="/icon.png">
+<style nonce="NONCE">
+  * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent }
+  html { background: #050407 }
+  body { height: 100dvh; color: #f1edfb; font: 17px/1.45 system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 20px) 22px calc(env(safe-area-inset-bottom) + 18px); overflow: hidden; -webkit-user-select: none; user-select: none }
+  main { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; text-align: center; scrollbar-width: none; -webkit-mask: linear-gradient(#000 calc(100% - 26px), transparent); mask: linear-gradient(#000 calc(100% - 26px), transparent); padding-bottom: 26px }
+  main::before, main::after { content: ""; flex: 1 }
+  .sky { position: relative; flex: none; width: 176px; height: 176px; border-radius: 50% }
+  .moon { background: linear-gradient(#f0e9ff, #c6affb) } .moon.away { background: linear-gradient(#968faa, #6e6782) }
+  .sky img, .sky span { position: absolute; inset: 0; margin: auto } .moon img { width: 190px; left: -7px; top: 6px }
+  .bar { position: absolute; left: -16px; right: -16px; top: 98px; height: 13px; border-radius: 5px; background: #f0ae55; transform-origin: 0 50% } .moon:not(.shut) .bar, .face .bar { display: none }
+  .face { border: 4px solid var(--ring) } .face img { border-radius: 50%; object-fit: cover } .face span { border-radius: 50%; background: #1b1629; color: var(--ring); font-weight: 500 }
+  /* A request keeps the picture small, so there's room to read what it's about. */
+  .face { width: 124px; height: 124px } .face img, .face span { width: 104px; height: 104px } .face span { font-size: 46px; line-height: 102px }
+  .water { flex: none; width: 176px; margin: 12px 0 24px; display: grid; justify-items: center; gap: 7px } .water i { height: 4px; border-radius: 4px; background: #8766da; animation: drift 2.8s ease-in-out infinite alternate } .water i:nth-child(even) { animation-direction: alternate-reverse }
+  .water i:nth-child(1) { width: 78px; background: #d9cbff } .water i:nth-child(2) { width: 138px; background: #a588f0 } .water i:nth-child(3) { width: 104px } .water i:nth-child(4) { width: 160px; background: #4d3391 }
+  @keyframes drift { to { transform: scaleX(.76) } }
+  h1 { font-size: 28px; font-weight: 600; line-height: 1.18; letter-spacing: -.015em; text-wrap: balance; max-width: 13em } h1 + p { color: #b3acc6; margin-top: 9px; max-width: 24em; text-wrap: balance } p:empty, .facts:empty, ol:empty { display: none }
+  .facts { align-self: stretch; max-width: 460px; width: 100%; margin: 20px auto 0; padding: 14px 18px; border-radius: 16px; background: #15111f; text-align: left } .facts b { display: block; font-weight: 600; overflow-wrap: anywhere } .facts span { color: #b3acc6; font-size: 15.5px }
+  .why { color: #b3acc6; font-size: 16px; margin-top: 14px; max-width: 26em }
+  ol { list-style: none; counter-reset: n; padding: 0; margin: 24px auto 0; display: grid; gap: 12px; text-align: left; max-width: 340px } li { counter-increment: n; display: grid; grid-template-columns: 34px 1fr; align-items: center; min-height: 34px } li::before { content: counter(n); width: 34px; height: 34px; border-radius: 50%; background: #e4d9ff; color: #1a0b38; font-weight: 700; font-size: 16px; display: grid; place-content: center } li div { padding-left: 14px }
+  footer { flex: none; width: 100%; max-width: 460px; margin: 0 auto; display: grid; gap: 11px; padding-top: 16px } footer p { text-align: center; color: #f0ae55; font-size: 15.5px; font-variant-numeric: tabular-nums; margin-bottom: 3px }
+  button, input { width: 100%; height: 60px; border: 0; border-radius: 17px; font: inherit; font-size: 18px; font-weight: 650; background: #1b1629; color: #f1edfb; transition: transform .12s, opacity .2s; touch-action: manipulation } button.main { background: #e4d9ff; color: #1a0b38 } button:active { transform: scale(.97) } button:disabled { opacity: .45 } button:focus-visible, input:focus { outline: 3px solid #a366ff; outline-offset: 3px }
+  input::placeholder { color: #6e6782; opacity: .7 } input { text-align: center; font-size: 30px; letter-spacing: .3em; padding-left: .3em; font-variant-numeric: tabular-nums; -webkit-user-select: text; user-select: text }
+  .in > *, .in::before { animation: rise .42s cubic-bezier(.3, .7, .2, 1) both } @keyframes rise { from { opacity: 0; transform: translateY(10px) } }
+  .yes .sky { animation: open .6s cubic-bezier(.3, .7, .2, 1) } @keyframes open { 40% { transform: scale(1.07) } }
+  @media (max-height: 640px) { .moon { width: 128px; height: 128px } .moon img { width: 138px } .face { width: 92px; height: 92px } .face img, .face span { width: 76px; height: 76px } .face span { font-size: 34px; line-height: 74px } .bar { top: 71px } .water { margin: 9px 0 16px } h1 { font-size: 25px } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important } }
+</style>
+<body>
+<main><div class="sky moon"><img src="/phone-gate.png" alt=""><i class="bar"></i></div><div class="water"><i></i><i></i><i></i><i></i></div><h1 aria-live="polite"></h1><p></p><div class="facts"></div><p class="why"></p><ol></ol></main>
+<footer></footer>
+<script nonce="NONCE">
+const $ = (q) => document.querySelector(q), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const text = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+const raw = (s) => Uint8Array.from(atob(s.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+const agent = navigator.userAgent, apple = /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
+const name = /iPad/.test(agent) || (apple && /Macintosh/.test(agent)) ? "iPad" : apple ? "iPhone" : /Android/.test(agent) ? "Android phone" : "Phone", face = apple ? "Face ID" : "your fingerprint";
+const installed = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+let me = null; try { me = JSON.parse(localStorage.getItem("macbridge")); } catch {}
+
+/** Says something to the Mac. `gone` means it can't be reached. */
+async function tell(m) { try { return await (await fetch("/phone", { method: "POST", body: JSON.stringify(m) })).json(); } catch { return { gone: true }; } }
+
+/** Draws one screen. A button is [words, what it does, "main"]. */
+function show({ who, picture, ring, moon = "", title, words = "", quote, note = "", why = "", steps = [], more = "", buttons = [], field, yes }) {
+  const main = $("main"), sky = $(".sky"), gate = document.createElement("img"), bar = document.createElement("i");
+  gate.alt = ""; bar.className = "bar"; sky.className = who ? "sky face" : `sky moon ${moon}`; sky.style.setProperty("--ring", ring ?? "");
+  if (who && !picture) { const s = document.createElement("span"); s.textContent = who[0].toUpperCase(); sky.replaceChildren(s); } else { gate.src = who ? picture : "/phone-gate.png"; sky.replaceChildren(gate, bar); }
+  $("h1").textContent = title; $("h1 + p").textContent = words; $(".why").textContent = why;
+  const facts = []; if (quote) { const b = document.createElement("b"); b.textContent = quote; facts.push(b); } if (note) { const s = document.createElement("span"); s.textContent = note; facts.push(s); } $(".facts").replaceChildren(...facts);
+  $("ol").replaceChildren(...steps.map((t) => { const l = document.createElement("li"), d = document.createElement("div"); d.textContent = t; l.append(d); return l; }));
+  const all = [], p = document.createElement("p"); p.textContent = more; all.push(p); if (field) all.push(field);
+  for (const [label, act, kind] of buttons) { const b = document.createElement("button"); b.textContent = label; b.className = kind ?? ""; b.onclick = async () => { document.querySelectorAll("button").forEach((x) => (x.disabled = true)); try { await act(); } finally { b.isConnected && document.querySelectorAll("button").forEach((x) => (x.disabled = false)); } }; all.push(b); }
+  $("footer").replaceChildren(...all); main.scrollTop = 0; main.className = ""; void main.offsetWidth; main.className = yes ? "in yes" : "in";
+}
+
+// ---- Making this phone the owner's
+
+function start(why) {
+  if (apple && !installed) return show({ title: "Put MacBridge on your Home Screen", steps: ["Press the Share button. If you don't see it, press ••• first.", "Choose Add to Home Screen, then Add.", "Open MacBridge from your Home Screen."] });
+  if (!("PushManager" in window) || !window.PublicKeyCredential) return show({ title: "This browser can't do it", words: "Use an iPhone with iOS 16.4 or newer, or Chrome on an Android phone." });
+  const c = new URLSearchParams(location.search).get("c"); if (/^\d{6}$/.test(c ?? "") && !why) return hello(c);
+  const field = document.createElement("input"); field.inputMode = "numeric"; field.maxLength = 6; field.placeholder = "000000"; field.setAttribute("aria-label", "The code on your Mac"); field.oninput = () => { if (/^\d{6}$/.test(field.value)) { field.blur(); hello(field.value); } };
+  show({ title: "Type the code on your Mac", words: why ?? "In MacBridge, open Setup and press Add a phone.", field });
+}
+async function hello(code) {
+  show({ title: "Looking for your Mac" });
+  const h = await tell({ do: "hello", code });
+  if (h.gone) return show({ moon: "away", title: "Your Mac can't be reached", words: "Wake it up, then try again.", buttons: [["Try again", () => hello(code), "main"]] });
+  if (!h.push) return start(h.no ?? "That code has run out. Press Add a phone on your Mac again.");
+  show({ title: "Let your phone buzz", words: "So you know when an agent needs a yes.", buttons: [["Allow notifications", async () => {
+    if (await Notification.requestPermission() !== "granted") return show({ title: "Notifications are off", words: apple ? "Open Settings, Notifications, MacBridge and turn them on. Then open MacBridge again." : "Turn them on for this page in your browser's settings, then open it again." });
+    let push; try { push = await place(h.push); } catch { return show({ title: "That didn't work", words: "This phone couldn't sign up for notifications.", buttons: [["Try again", () => hello(code), "main"]] }); }
+    show({ title: `Say yes with ${face}`, words: "Your phone keeps the key. Your Mac checks it every time.", buttons: [["Set it up", () => join(code, h, push), "main"]] });
+  }, "main"]] });
+}
+async function join(code, h, push) {
+  let k; try {
+    k = await navigator.credentials.create({ publicKey: { challenge: raw(h.challenge), rp: { id: location.hostname, name: "MacBridge" }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "MacBridge", displayName: "MacBridge" }, pubKeyCredParams: [{ type: "public-key", alg: -7 }], authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required" }, timeout: 120000 } });
+  } catch { return; }
+  const key = text(crypto.getRandomValues(new Uint8Array(32))), passkey = text(k.rawId);
+  show({ title: "Look at your Mac", words: "Put your finger on the sensor to finish." });
+  const a = await tell({ do: "join", code, key, name, passkey, public: text(k.response.getPublicKey()), push });
+  if (!a.yes) return show({ moon: "away", title: "Not connected", words: a.no ?? "Your Mac didn't answer. Press Add a phone there and start again.", buttons: [["Start again", () => start("Press Add a phone on your Mac, then type the new code."), "main"]] });
+  me = { key, passkey }; localStorage.setItem("macbridge", JSON.stringify(me));
+  show({ yes: true, title: "You're set", words: "Your phone buzzes when an agent needs a yes and you're not at your Mac." }); await wait(3200); live();
+}
+/** Where notifications for this phone go. */
+async function place(vapid) {
+  const r = await navigator.serviceWorker.register("/phone-worker.js", { scope: "/phone" }); await navigator.serviceWorker.ready;
+  return (await r.pushManager.getSubscription() ?? await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw(vapid) })).toJSON();
+}
+
+// ---- Answering
+
+let now = "", busy = false, wake = () => {}, told = false; const faces = {};
+document.addEventListener("visibilitychange", () => document.hidden || wake());
+async function live() {
+  for (;;) {
+    if (!busy && !document.hidden) {
+      const m = { do: "list", key: me.key }, a = await tell(m);
+      if (a.push && !told && Notification.permission === "granted") { told = true; place(a.push).then((push) => tell({ do: "push", key: me.key, push }), () => {}); } // a phone may get a new place at any time
+      if (a.out) { localStorage.removeItem("macbridge"); me = null; return start("This phone isn't connected any more. Press Add a phone on your Mac to connect it again."); }
+      if (!busy) await draw(a);
+    }
+    await Promise.race([wait(2500), new Promise((r) => (wake = r))]);
+  }
+}
+async function draw(a) {
+  const one = a.asks?.[0], left = (a.asks?.length ?? 0) - 1, state = a.gone ? "gone" : one ? `${one.id} ${left}` : a.shut ? "shut" : "calm";
+  if (one && $("footer p")) $("footer p").textContent = clock(one, left);
+  if (state === now) return; now = state; navigator.clearAppBadge?.().catch(() => {});
+  if (a.gone) return show({ moon: "away", title: "Your Mac can't be reached", words: "It's asleep, off or offline. Nothing risky runs without you." });
+  if (!one) return a.shut ? show({ moon: "away shut", title: "The gate is shut", words: "Every agent is stopped. Open it again on your Mac." }) : show({ title: "Nothing needs you", words: "Your phone buzzes when an agent needs a yes." });
+  faces[one.agent] ??= (await tell({ do: "face", key: me.key, agent: one.agent })).face ?? "";
+  show({ who: one.agent, picture: faces[one.agent], ring: one.color, title: `${one.agent} wants to ${one.title}`, quote: one.quote, note: one.note, why: one.why ? `${one.agent} says: ${one.why}` : "", more: clock(one, left), words: one.here ? "Say yes to this one on your Mac." : "",
+    buttons: [...(one.here ? [] : [[`Allow with ${face}`, () => allow(one), "main"]]), ["Don't allow", () => answer(one, { yes: false })]] });
+}
+function clock(one, left) {
+  const s = one.until ? Math.max(0, Math.round((one.until - Date.now()) / 1000)) : null, t = s === null ? "Waits until you answer" : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} left`;
+  return left > 0 ? `${t}, ${left} more after this` : t;
+}
+async function allow(one) {
+  busy = true; let c;
+  try { c = await navigator.credentials.get({ publicKey: { challenge: raw(one.id), rpId: location.hostname, allowCredentials: [{ type: "public-key", id: raw(me.passkey) }], userVerification: "required", timeout: 60000 } }); }
+  catch { busy = false; return; } // turned away or cancelled: the request stays
+  const r = c.response; await answer(one, { yes: true, client: text(r.clientDataJSON), auth: text(r.authenticatorData), sign: text(r.signature) });
+}
+async function answer(one, m) {
+  busy = true; const a = await tell({ do: "answer", key: me.key, id: one.id, ...m }), look = { who: one.agent, picture: faces[one.agent], ring: one.color };
+  if (a.ok) show({ ...look, yes: m.yes, title: m.yes ? "Allowed" : "Not allowed", words: m.yes ? `${one.agent} can carry on.` : `${one.agent} has been told. Nothing changed.` });
+  else show({ ...look, title: a.late ? "Already answered" : a.gone ? "Your Mac can't be reached" : "That didn't work", words: a.no ?? (a.gone ? "Nothing was allowed." : "") });
+  await wait(a.ok ? 1500 : 2600); now = ""; busy = false; wake();
+}
+
+me ? live() : start();
+</script>
+</body>
+</html>

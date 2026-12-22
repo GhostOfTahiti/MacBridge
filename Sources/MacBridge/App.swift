@@ -1,0 +1,236 @@
+import AppKit
+import Bridge
+import Carbon
+import LocalAuthentication
+import ScreenCaptureKit
+import SwiftUI
+
+/// Menu bar icon, main window, pop-ups, Touch ID, and knowing whether the owner is there.
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private let demo: String?
+    private var gate: Gate!, desk: Desk!, door: Door!
+    private var icon: NSStatusItem!, window: NSWindow?, menu: Panel?, popup: Panel?, popupAsk: Ask?
+    private var locked = false, clock: Timer?, outside: Any?
+
+    private let picture: String?
+    init(demo: String?, picture: String?) { self.demo = demo; self.picture = picture }
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        if demo == nil, !Settle.down() { NSApp.terminate(nil); return }
+        Look.loadFonts(); _ = Focus.shared
+        if demo == nil, NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "").count > 1 { NSApp.terminate(nil); return }
+        gate = demo.map(Demo.gate) ?? Gate()
+        desk = Desk(gate); desk.listens = demo == nil; desk.touch = { [weak self] why in await self?.finger(why) ?? false }
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+        door = Door(gate: gate, tools: Toolbox(gate: gate, hands: MacHands(), path: Self.path()), version: version)
+        gate.onAsk = { [weak self] in self?.show($0) }
+        gate.lastTouch = { .now.addingTimeInterval(-Self.quiet) }
+        gate.onDeed = { [weak self] in self?.desk.stage.pass($0.agent) }
+        if demo == nil {
+            do { try door.open() } catch { desk.say("\(error)") }
+            let outside = Outside(door: door)
+            gate.onOutside = { moved in Task { if moved { await outside.again() } else { await outside.sync() } } }
+            NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in Task { await outside.again() } }
+            Task.detached { await outside.run() }
+        }
+        icon = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        icon.button?.target = self; icon.button?.action = #selector(toggleMenu); icon.button?.setAccessibilityLabel("MacBridge")
+        watch(); drawIcon()
+        clock = .scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.presence() } }
+        let d = DistributedNotificationCenter.default()
+        for (name, on) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
+            d.addObserver(forName: .init(name), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.locked = on; self?.presence() } }
+        }
+        NSApp.mainMenu = Self.menuBar()
+        if let demo { Demo.play(demo, gate, desk); open(); if demo == "ask" { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.window?.orderOut(nil); self.gate.asks.first.map(self.show) } }; if demo == "menu" { window?.orderOut(nil); toggleMenu() }; if let picture { Task { await photograph(to: picture) } } }
+        // Opening the app shows its window, unless a helper, an update or the login opened it.
+        else if gate.team.isEmpty || !(CommandLine.arguments.contains("quiet") || atLogin) { open() }
+    }
+    /// True when macOS opened MacBridge by itself after the owner logged in.
+    private var atLogin: Bool { NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem) }
+    func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        // Only a person opens the window. A program that opens the app again gets nothing.
+        if Focus.ownerActed(within: 2) { open() }
+        return false
+    }
+
+    /// The owner's usual tool folders, so commands find the same tools that Terminal does.
+    private static func path() -> String {
+        let p = Process(), out = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/bin/zsh"); p.arguments = ["-lic", "print -rn -- \"MB:$PATH\""]; p.standardOutput = out; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice
+        try? p.run(); DispatchQueue.global().asyncAfter(deadline: .now() + 4) { if p.isRunning { p.terminate() } }
+        let s = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        return s.components(separatedBy: "MB:").last.flatMap { $0.contains("/usr/bin") ? $0 : nil } ?? "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    }
+
+    /// Demo only: saves a picture of its own window, for the README and for checking the look.
+    private func photograph(to path: String) async {
+        try? await Task.sleep(for: .seconds(demo == "gate" ? 7.5 : 3.5))
+        if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess() }
+        let mine = [popup, menu, window].compactMap { $0 }.first { $0.isVisible }
+        if let mine, let all = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false), let w = all.windows.first(where: { $0.windowID == CGWindowID(mine.windowNumber) }) {
+            let c = SCStreamConfiguration(); c.width = Int(w.frame.width * 2); c.height = Int(w.frame.height * 2); c.showsCursor = false; c.ignoreShadowsSingleWindow = true
+            if let i = try? await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: w), configuration: c) { try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path)) }
+        }
+        NSApp.terminate(nil)
+    }
+
+    // MARK: Touch ID
+
+    /// True only after a real finger, or the Mac's password when Touch ID can't be used right now.
+    private func finger(_ why: String) async -> Bool {
+        if demo != nil { try? await Task.sleep(for: .seconds(1.1)); return true }
+        let c = LAContext(); c.localizedFallbackTitle = ""
+        var e: NSError?
+        let touch = c.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &e)
+        return (try? await c.evaluatePolicy(touch ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication, localizedReason: why)) ?? false
+    }
+
+    // MARK: Is the owner there?
+
+    /// Seconds since anyone touched the keyboard, mouse or trackpad.
+    private static var quiet: Double { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!) }
+    private func presence() {
+        guard demo == nil else { return }
+        gate.away = locked || Self.quiet > 300 || CGDisplayIsAsleep(CGMainDisplayID()) != 0
+    }
+
+    // MARK: Windows
+
+    func open() {
+        closeMenu()
+        if window == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760), styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
+            w.title = "MacBridge"; w.titlebarAppearsTransparent = true; w.titleVisibility = .hidden; w.isMovableByWindowBackground = true; w.isReleasedWhenClosed = false
+            w.toolbar = NSToolbar(); w.toolbarStyle = .unified; w.titlebarSeparatorStyle = .none      // puts the three window buttons in line with ours
+            w.backgroundColor = NSColor(Look.night); w.appearance = NSAppearance(named: .darkAqua); w.delegate = self
+            let h = Host(rootView: Window().environment(gate).environment(desk).ignoresSafeArea()); h.sizingOptions = []; h.safeAreaRegions = []
+            w.contentView = Fit(h); w.setContentSize(NSSize(width: 1180, height: 760)); w.center(); window = w
+            w.collectionBehavior = .fullScreenPrimary      // the green button
+        }
+        NSApp.setActivationPolicy(.regular); NSApp.activate(); window?.makeKeyAndOrderFront(nil); window?.makeFirstResponder(nil)
+        if popup != nil { closePopup() }
+    }
+    func windowDidBecomeKey(_ n: Notification) { if popup == nil { desk.active = true } }
+    func windowDidResignKey(_ n: Notification) { if popup == nil { desk.active = false } }
+    // In full screen the bar with the three buttons would lie over our own.
+    func windowWillEnterFullScreen(_ n: Notification) { window?.toolbar?.isVisible = false }
+    func windowWillExitFullScreen(_ n: Notification) { window?.toolbar?.isVisible = true }
+    func windowWillClose(_ n: Notification) { NSApp.setActivationPolicy(.accessory) }
+
+    private func show(_ a: Ask) {
+        drawIcon()
+        if gate.away || demo.map({ $0 != "ask" }) == true { return }
+        NSSound(named: "Glass")?.play()
+        if let window, window.isKeyWindow { desk.page = .gate; return }
+        guard popup == nil else { return }
+        popupAsk = a; desk.popupOpen = true; desk.stopListening()
+        let p = Panel(AskPanel(ask: a).environment(gate).environment(desk), size: NSSize(width: 620, height: 350), corner: 22)
+        if let s = NSScreen.main?.visibleFrame { p.setFrameOrigin(NSPoint(x: s.midX - 310, y: s.maxY - 350 - 90)) }
+        p.onKey = { [weak self] in self?.desk.active = $0 }
+        p.passesKeysOn = true; p.orderFrontRegardless(); popup = p; desk.active = false
+        // macOS only reads a finger for the window that has the keyboard. So the pop-up takes it at a quiet moment,
+        // hands every key on to the app the owner is in, and gives it back for passwords and dictation.
+        Task { [weak self, weak p] in
+            while let self, let p, self.popup === p, a.answer == nil {
+                if !p.isVisible || !p.occlusionState.contains(.visible) { p.orderFrontRegardless() }      // a request always stays in front
+                let busy = Focus.ownerIsBusy
+                if p.isKeyWindow { if IsSecureEventInputEnabled() || busy && !Focus.ownerActed(within: 0.8) { p.giveKeysBack() } }
+                else if !busy, !self.desk.asking, AXIsProcessTrusted() || !Focus.ownerActed(within: 3) { p.makeKey(); p.makeFirstResponder(nil) }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+        Task { [weak self] in
+            while a.answer == nil { try? await Task.sleep(for: .milliseconds(200)); if self?.popupAsk !== a { return } }
+            try? await Task.sleep(for: .seconds(1.8))
+            guard let self, self.popupAsk === a else { return }
+            self.closePopup(); if let next = self.gate.asks.first { self.show(next) }
+        }
+    }
+    private func closePopup() { popup?.orderOut(nil); popup = nil; popupAsk = nil; desk.popupOpen = false; desk.active = window?.isKeyWindow ?? false }
+
+    @objc private func toggleMenu() {
+        if menu != nil { return closeMenu() }
+        let p = Panel(MenuPanel(open: { [weak self] in self?.open() }).environment(gate).environment(desk), size: nil, corner: 18)
+        // Under the icon. If the menu bar is too full to show the icon, the top right corner.
+        if let screen = NSScreen.main?.visibleFrame {
+            let r = icon.button.flatMap { b in b.window?.convertToScreen(b.frame) }, seen = r.map { $0.minY > screen.midY } ?? false
+            let x = seen ? r!.midX - 180 : screen.maxX, y = seen ? r!.minY : screen.maxY
+            p.setFrameOrigin(NSPoint(x: min(max(x, screen.minX + 12), screen.maxX - 372), y: y - p.frame.height - 6))
+        }
+        p.makeKeyAndOrderFront(nil); p.makeFirstResponder(nil); menu = p
+        outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in MainActor.assumeIsolated { self?.closeMenu() } }
+    }
+    private func closeMenu() { menu?.orderOut(nil); menu = nil; if let outside { NSEvent.removeMonitor(outside) }; outside = nil }
+
+    // MARK: Menu bar icon
+
+    /// Redraws the icon whenever the gate or the requests change.
+    private func watch() {
+        withObservationTracking { _ = (gate.shut, gate.asks.count) } onChange: { [weak self] in Task { @MainActor in self?.drawIcon(); self?.watch() } }
+    }
+    /// The logo in its own colours, so it reads on a light and on a dark menu bar. The moon turns amber when
+    /// somebody needs a yes, and grey behind a bar when the gate is shut.
+    private func drawIcon() {
+        let shut = gate.shut, waiting = !gate.asks.isEmpty && !shut
+        let moon = shut ? [0x968FAA, 0x6E6782] : waiting ? [0xFFE2AA, 0xF0AE55] : [0xF0E9FF, 0xC6AFFB]
+        icon.button?.image = NSImage(size: NSSize(width: 21, height: 18), flipped: false) { r in
+            let m = NSRect(x: r.midX - 8.75, y: 0.25, width: 17.5, height: 17.5)
+            NSGradient(colors: moon.map(NSColor.init(rgb:)))?.draw(in: NSBezierPath(ovalIn: m), angle: -90)
+            Look.smallGate.draw(in: NSRect(x: r.midX - 7.5, y: r.midY - 6.4, width: 15, height: 12.7))
+            if shut { NSColor(rgb: 0xF0AE55).set(); NSBezierPath(roundedRect: NSRect(x: 0.5, y: r.midY - 1.2, width: r.width - 1, height: 2.4), xRadius: 1.2, yRadius: 1.2).fill() }
+            return true
+        }
+    }
+
+    private static func menuBar() -> NSMenu {
+        let m = NSMenu(), a = NSMenuItem(), e = NSMenuItem(), w = NSMenuItem(); [a, e, w].forEach(m.addItem)
+        a.submenu = NSMenu(); a.submenu?.addItem(withTitle: "Hide MacBridge", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"); a.submenu?.addItem(withTitle: "Close the window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "q")      // agents keep working
+        let stop = NSMenuItem(title: "Stop MacBridge and every agent", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"); stop.keyEquivalentModifierMask = [.command, .option]; a.submenu?.addItem(stop)
+        e.submenu = NSMenu(title: "Edit"); for (t, s, k) in [("Cut", "cut:", "x"), ("Copy", "copy:", "c"), ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a")] { e.submenu?.addItem(withTitle: t, action: Selector(s), keyEquivalent: k) }
+        w.submenu = NSMenu(title: "Window"); w.submenu?.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"); w.submenu?.addItem(withTitle: "Minimise", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        let full = NSMenuItem(title: "Full screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f"); full.keyEquivalentModifierMask = [.command, .control]; w.submenu?.addItem(full)
+        return m
+    }
+}
+
+/// SwiftUI content that also reacts to the first click while the window is in the background.
+private final class Host<V: View>: NSHostingView<V> { override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true } }
+
+/// Holds the 1180 by 760 design in full screen. On a much bigger screen it grows. On a slightly bigger one it stays
+/// at its own size, because that's sharper. The water always reaches the bottom.
+private final class Fit: NSView {
+    private let inside: NSView
+    init(_ v: NSView) { inside = v; super.init(frame: NSRect(x: 0, y: 0, width: 1180, height: 760)); addSubview(v) }
+    required init?(coder: NSCoder) { nil }
+    override func layout() {
+        super.layout()
+        let fits = min(bounds.width / 1180, bounds.height / 760), s = fits < 1.15 ? 1 : fits, size = NSSize(width: 1180 * s, height: 760 * s)
+        inside.frame = NSRect(x: (bounds.width - size.width) / 2, y: 0, width: size.width, height: size.height)
+        inside.setBoundsSize(NSSize(width: 1180, height: 760))
+    }
+}
+
+/// A small window without a title bar, for the pop-up and the menu.
+final class Panel: NSPanel {
+    init<V: View>(_ view: V, size: NSSize?, corner: CGFloat) {
+        let host = Host(rootView: view.clipShape(.rect(cornerRadius: corner)).overlay { RoundedRectangle(cornerRadius: corner).strokeBorder(.white.opacity(0.09)) })
+        super.init(contentRect: NSRect(origin: .zero, size: size ?? host.fittingSize), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        contentView = host; isOpaque = false; backgroundColor = .clear; hasShadow = true; level = .statusBar; collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]; hidesOnDeactivate = false; isReleasedWhenClosed = false; animationBehavior = .none
+        title = "MacBridge"
+    }
+    override var canBecomeKey: Bool { true }
+    var onKey: (Bool) -> Void = { _ in }
+    /// Keys typed while this is up belong to the app underneath. They go straight there and are never kept.
+    var passesKeysOn = false
+    override func sendEvent(_ e: NSEvent) {
+        if passesKeysOn, [.keyDown, .keyUp, .flagsChanged].contains(e.type) {
+            if let app = NSWorkspace.shared.frontmostApplication, app != .current, AXIsProcessTrusted() { e.cgEvent?.copy()?.postToPid(app.processIdentifier) } else { giveKeysBack() }
+            return
+        }
+        super.sendEvent(e)
+    }
+    func giveKeysBack() { orderOut(nil); orderFrontRegardless() }
+    override func becomeKey() { super.becomeKey(); onKey(true) }
+    override func resignKey() { super.resignKey(); onKey(false) }
+}
