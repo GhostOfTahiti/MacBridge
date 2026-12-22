@@ -27,15 +27,12 @@ enum Page { case gate, team, history, setup }
     @ObservationIgnored let gate: Gate
     init(_ gate: Gate) { self.gate = gate }
 
-    /// Requests that are longer than their box, and the ones that were read to the end. Nobody can allow what they couldn't see.
+    /// Requests that are longer than their box. They scroll, but the finger works from the start.
     var long: Set<Ask.ID> = []
-    var read: Set<Ask.ID> = []
-    func unread(_ a: Ask) -> Bool { long.contains(a.id) && !read.contains(a.id) }
 
     /// A request on the screen listens for the finger by itself, so there's nothing to click first.
     func listen(_ a: Ask) async {
         try? await Task.sleep(for: .seconds(0.7))       // a finger that was already on the sensor doesn't count
-        while unread(a), a.answer == nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
         let c = LAContext()
         guard listens, sensor == nil, a.answer == nil, !Task.isCancelled else { return }
         guard c.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else { missed = true; return }
@@ -53,7 +50,7 @@ enum Page { case gate, team, history, setup }
 
     /// The button asks through macOS's own window, which also takes the Mac's password. No is one click.
     func allow(_ a: Ask) async {
-        guard touching == nil, !unread(a) else { return }
+        guard touching == nil else { return }
         // The press that brings the pop-up back to the front only wakes its sensor.
         if sensor != nil, activeSince.timeIntervalSinceNow > -0.5 { return }
         stopListening()
@@ -200,7 +197,7 @@ struct Asking: View {
             Text("\(ask.agent) wants to \(ask.title)").type(34, .medium).kerning(-0.3).lineLimit(3).minimumScaleFactor(0.7).padding(.top, 24)
             Facts(ask: ask, fill: Look.panel, room: ask.warning == nil ? 130 : 96).padding(.top, 18)
             VStack(spacing: 10) {
-                Button(desk.unread(ask) ? "Scroll down to read it all" : desk.ready ? "Touch the sensor to allow" : "Allow with Touch ID") { Task { await desk.allow(ask) } }.buttonStyle(Main(height: 52)).disabled(desk.unread(ask)).opacity(desk.unread(ask) ? 0.55 : 1).background { Sensor(popup: false) }
+                Button(desk.ready ? "Touch the sensor to allow" : "Allow with Touch ID") { Task { await desk.allow(ask) } }.buttonStyle(Main(height: 52)).background { Sensor(popup: false) }
                 Button("Don't allow") { desk.refuse(ask) }.buttonStyle(Quiet(height: 48))
             }.padding(.top, 20)
             Left(ask: ask, tail: " left. No answer counts as a no.").padding(.top, 12)
@@ -222,21 +219,24 @@ struct Facts: View {
         }
     }
 }
-/// All of what a yes allows. When it doesn't fit it scrolls, and only its end makes a yes possible.
+/// All of what a yes allows. When it doesn't fit it scrolls, and says how much more there is.
 struct Whole: View {
     @Environment(Desk.self) private var desk
     let ask: Ask, room: CGFloat
     @State private var tall: CGFloat?
+    @State private var below: CGFloat?       // how much text is still under the edge
     var body: some View {
+        let under = below ?? max(0, (tall ?? 0) - room), more = under > 6 ? max(1, Int(((under + 20) / (ask.code ? 16 : 23)).rounded())) : 0      // 20: what the line itself covers
         if !ask.full.isEmpty {
             ScrollView {
                 Text(ask.full).font(ask.code ? .system(size: 13, weight: .medium, design: .monospaced) : .custom("ZenKakuGothicNew-Medium", fixedSize: 16)).foregroundStyle(Look.ink)
                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in tall = h; if h > room + 1 { desk.long.insert(ask.id) } else { desk.long.remove(ask.id) } }
             }
-            .scrollDisabled((tall ?? 0) <= room + 1).scrollIndicators(desk.unread(ask) ? .visible : .automatic).frame(height: min(tall ?? room, room))
-            .onScrollGeometryChange(for: Bool.self) { g in g.contentSize.height > 0 && g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 6 } action: { _, end in if end, (tall ?? 0) > room { desk.read.insert(ask.id) } }
-            .mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .black.opacity(desk.unread(ask) ? 0.15 : 1)], startPoint: .top, endPoint: .bottom).frame(height: min(22, (tall ?? 0) / 3)) } }
+            .scrollDisabled((tall ?? 0) <= room + 1).scrollIndicators(more > 0 ? .visible : .automatic).frame(height: min(tall ?? room, room))
+            .onScrollGeometryChange(for: CGFloat.self) { max(0, $0.contentSize.height - $0.contentOffset.y - $0.containerSize.height) } action: { _, b in below = b }
+            .mask { VStack(spacing: 0) { Color.black; if more > 0 { LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 18); Color.clear.frame(height: 20) } } }
+            .overlay(alignment: .bottomLeading) { if more > 0 { Text("\(more) more \(more == 1 ? "line" : "lines") below").type(14, .medium, Look.lilac).allowsHitTesting(false) } }
         }
     }
     /// How tall a pop-up has to be for this request, within reason.
@@ -277,7 +277,7 @@ struct AskPanel: View {
                     Button { Task { await desk.allow(ask) } } label: { Finger(on: desk.touching == ask.id || ask.answer == .yes) }
                         .buttonStyle(.plain).pressable().offset(x: 12, y: 12).accessibilityLabel("Allow with Touch ID")
                 }
-                Text(ask.answer != nil ? " " : desk.unread(ask) ? "Scroll to the end first" : desk.missed || !desk.active ? "Press the moon" : "Touch to allow").type(16, .medium).padding(.top, 22)
+                Text(ask.answer != nil ? " " : desk.missed || !desk.active ? "Press the moon" : "Touch to allow").type(16, .medium).padding(.top, 22)
                 if ask.answer == nil { Left(ask: ask) } else { Text(" ").type(14) }
             }.frame(width: 208)
             VStack(alignment: .leading, spacing: 0) {

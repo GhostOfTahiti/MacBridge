@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.3, 22-12-2026
+- **Touch ID works right away, also on long requests.** You no longer have to scroll to the end first. The whole text is still there to scroll, and the card says how many more lines are below.
+
 ## 1.0.2, 22-12-2026
 - **Shut means shut.** Shutting the gate cancels everything that waits for a yes, and a yes that wasn't used yet stops counting, even if the gate opens again. The same goes when you pause or remove an agent, or take something back from it. Every action checks once more in the last instant before it happens.
 - **You see all of it.** A request shows the whole command, every file and folder, every changed line and every step in an app. Long ones scroll, and you can allow them once you've reached the end. What's too long to read can't be allowed.

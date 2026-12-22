@@ -38,7 +38,7 @@ struct HistoryPage: View {
     private func send(_ yes: Int) async {
         let list = gate.asks
         if yes > 0 { guard await desk.touch("allow \(yes) \(yes == 1 ? "request" : "requests")") else { return } }
-        for a in list { gate.answer(a, say[a.id] == true && !desk.unread(a) ? .yes : .no) }
+        for a in list { gate.answer(a, say[a.id] == true ? .yes : .no) }
         say = [:]
     }
     private func held(_ a: Ask) -> some View {
@@ -52,8 +52,8 @@ struct HistoryPage: View {
             }.fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             HStack(spacing: 6) { ForEach([true, false], id: \.self) { v in
-                let on = say[a.id] == v, wait = v && desk.unread(a)
-                Button(v ? "Yes" : "No") { say[a.id] = on ? nil : v }.disabled(wait).opacity(wait ? 0.4 : 1).help(wait ? "Scroll down to read it all first" : "").buttonStyle(Quiet(height: 40, wide: false, fill: on ? Look.moon : Look.lilac.opacity(0.1), color: on ? Look.onMoon : Look.ink)).accessibilityAddTraits(on ? .isSelected : [])
+                let on = say[a.id] == v
+                Button(v ? "Yes" : "No") { say[a.id] = on ? nil : v }.buttonStyle(Quiet(height: 40, wide: false, fill: on ? Look.moon : Look.lilac.opacity(0.1), color: on ? Look.onMoon : Look.ink)).accessibilityAddTraits(on ? .isSelected : [])
             } }
         }.padding(.vertical, 13).padding(.leading, 20).padding(.trailing, 14).background(Look.raised, in: .rect(cornerRadius: 18))
     }
