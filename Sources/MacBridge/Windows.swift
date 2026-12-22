@@ -1,5 +1,5 @@
 import Bridge
-import LocalAuthentication
+@preconcurrency import LocalAuthentication
 import LocalAuthenticationEmbeddedUI
 import SwiftUI
 

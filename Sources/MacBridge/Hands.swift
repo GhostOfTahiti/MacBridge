@@ -1,7 +1,7 @@
 import AppKit
 import ApplicationServices
 import Bridge
-import ScreenCaptureKit
+@preconcurrency import ScreenCaptureKit
 
 /// Sees and uses other apps through macOS's own accessibility system, mostly without bringing them to the front.
 actor MacHands: Hands {

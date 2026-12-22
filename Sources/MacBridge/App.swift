@@ -1,8 +1,8 @@
 import AppKit
 import Bridge
 import Carbon
-import LocalAuthentication
-import ScreenCaptureKit
+@preconcurrency import LocalAuthentication
+@preconcurrency import ScreenCaptureKit
 import SwiftUI
 
 /// Menu bar icon, main window, pop-ups, Touch ID, and knowing whether the owner is there.
