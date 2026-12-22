@@ -3,12 +3,13 @@
 **Version** 1.0.0. **Updated** 22-12-2026.
 
 ## Tested
-- 43 test groups on macOS 27.3, with over 30 break-in attempts on a pretend Mac and eleven ways to fake a yes from a phone.
+- 43 test groups on macOS 27.3, 15 and 26 (the last two on GitHub's own Macs, after every change), with over 30 break-in attempts on a pretend Mac and eleven ways to fake a yes from a phone.
 - In daily use on a MacBook Air M4: agents in Codex, Claude, ChatGPT, Grok and Cursor; risky requests answered by Touch ID; reading, searching, writing, deleting and commands through the real door.
 - Saying yes from a real iPhone: joined from the Home Screen, buzzed, and allowed with Face ID.
 - Using a Mac app's buttons in the background, without taking the owner's focus.
 
 ## Not tested yet
+- The windows, Touch ID and using apps on macOS 15 and 26. Only the engine is tested there.
 - Antigravity and Claude Code connecting for real.
 - Reading pages in Chrome. It needs View, Developer, "Allow JavaScript from Apple Events", once in each Chrome profile. MacBridge can't tell Chrome profiles apart.
 - Android phones.

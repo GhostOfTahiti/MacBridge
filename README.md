@@ -1,5 +1,7 @@
 # MacBridge
 
+[![Tests](https://github.com/GhostOfTahiti/MacBridge/actions/workflows/tests.yml/badge.svg)](https://github.com/GhostOfTahiti/MacBridge/actions/workflows/tests.yml)
+
 **A gate between your AI agents and your Mac.** They work freely in the folders you choose. For anything risky, MacBridge asks you, and only your finger says yes.
 
 ![MacBridge's window: three agents at work, and the gate reflected in the water](docs/gate.png)
@@ -19,7 +21,7 @@ AI agents are most useful when they can touch your real files, apps and Terminal
 
 ## Install
 
-You need an Apple silicon Mac with macOS 15 or later, and Touch ID.
+You need an Apple silicon Mac with macOS 15 or later, and Touch ID. It's in daily use on macOS 27, and its tests also pass on 15 and 26.
 
 1. Download **[MacBridge.zip](https://github.com/GhostOfTahiti/MacBridge/releases/latest/download/MacBridge.zip)** and open it.
 2. Open **MacBridge**. macOS says it can't check the app. Press **Done**.
