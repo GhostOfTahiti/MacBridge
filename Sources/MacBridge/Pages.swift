@@ -18,7 +18,8 @@ struct HistoryPage: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(gate.asks.isEmpty ? "All caught up" : gate.asks.count == 1 ? "One thing waits for you" : "\([2: "Two", 3: "Three", 4: "Four", 5: "Five"][gate.asks.count] ?? "\(gate.asks.count)") things wait for you").type(34, .medium)
                 Text(awayWords).type(15, .regular, Look.soft).padding(.top, 4)
-                VStack(spacing: 8) { ForEach(gate.asks) { held($0) } }.padding(.top, gate.asks.isEmpty ? 0 : 18)
+                if gate.asks.count > 1 { ScrollView { VStack(spacing: 8) { ForEach(gate.asks) { held($0) } } }.scrollIndicators(.visible).frame(maxHeight: 340).fixedSize(horizontal: false, vertical: gate.asks.count < 3 && gate.asks.allSatisfy { !desk.long.contains($0.id) }).padding(.top, 18) }
+                else { ForEach(gate.asks) { held($0) }.padding(.top, 18) }
                 if !gate.asks.isEmpty, gate.asks.allSatisfy({ say[$0.id] != nil }) {
                     let yes = gate.asks.filter { say[$0.id] == true }.count
                     Button(yes == 0 ? "Send my answers" : "Allow \(yes) with Touch ID") { Task { await send(yes) } }.buttonStyle(Main()).padding(.top, 12)
@@ -37,17 +38,22 @@ struct HistoryPage: View {
     private func send(_ yes: Int) async {
         let list = gate.asks
         if yes > 0 { guard await desk.touch("allow \(yes) \(yes == 1 ? "request" : "requests")") else { return } }
-        for a in list { gate.answer(a, say[a.id] == true ? .yes : .no) }
+        for a in list { gate.answer(a, say[a.id] == true && !desk.unread(a) ? .yes : .no) }
         say = [:]
     }
     private func held(_ a: Ask) -> some View {
-        HStack(spacing: 18) {
+        HStack(alignment: .top, spacing: 18) {
             Coin(agent: gate.agent(a.agent) ?? .init(name: a.agent, role: "", group: "", color: "#F0AE55"), size: 46)
-            VStack(alignment: .leading, spacing: 1) { Text(a.title.prefix(1).uppercased() + a.title.dropFirst()).type(16, .medium).lineLimit(1); Text(a.note).type(14, .regular, Look.soft).lineLimit(1) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(a.title.prefix(1).uppercased() + a.title.dropFirst()).type(16, .medium)
+                Whole(ask: a, room: 84)
+                Text(a.note).type(14, .regular, Look.soft)
+                if let w = a.warning { Text(w).type(14, .medium, Look.amber) }
+            }.fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             HStack(spacing: 6) { ForEach([true, false], id: \.self) { v in
-                let on = say[a.id] == v
-                Button(v ? "Yes" : "No") { say[a.id] = on ? nil : v }.buttonStyle(Quiet(height: 40, wide: false, fill: on ? Look.moon : Look.lilac.opacity(0.1), color: on ? Look.onMoon : Look.ink)).accessibilityAddTraits(on ? .isSelected : [])
+                let on = say[a.id] == v, wait = v && desk.unread(a)
+                Button(v ? "Yes" : "No") { say[a.id] = on ? nil : v }.disabled(wait).opacity(wait ? 0.4 : 1).help(wait ? "Scroll down to read it all first" : "").buttonStyle(Quiet(height: 40, wide: false, fill: on ? Look.moon : Look.lilac.opacity(0.1), color: on ? Look.onMoon : Look.ink)).accessibilityAddTraits(on ? .isSelected : [])
             } }
         }.padding(.vertical, 13).padding(.leading, 20).padding(.trailing, 14).background(Look.raised, in: .rect(cornerRadius: 18))
     }

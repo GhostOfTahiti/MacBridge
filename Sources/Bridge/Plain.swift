@@ -24,6 +24,20 @@ enum Plain {
         return "run a command outside its folders"
     }
 
+    static let noWall = "This runs without the wall. It can read, change and delete anything you can on this Mac, and go online."
+    /// More than this can't be read properly, so it can't be allowed either.
+    static let longest = 20_000
+
+    /// All of a text, exactly as it will be used. Characters that would hide or reorder something are written out, such as ⟨U+202E⟩.
+    static func shown(_ s: String) -> String {
+        var out = String.UnicodeScalarView()
+        for u in s.unicodeScalars {
+            let odd = switch u.properties.generalCategory { case .control: u != "\n" && u != "\t"; case .format, .lineSeparator, .paragraphSeparator, .privateUse, .surrogate, .unassigned: true; case .spaceSeparator: u != " "; default: u.properties.isDefaultIgnorableCodePoint && u.value != 0xFE0F || u.value == 0x2800 }
+            if odd { out.append(contentsOf: "⟨U+\(String(format: "%04X", u.value))⟩".unicodeScalars) } else { out.append(u) }
+        }
+        return String(out)
+    }
+
     /// Text from an agent, made safe to show in a request: one line, no hidden characters, not too long.
     static func clean(_ s: String, _ limit: Int = 160) -> String {
         let bad = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "\u{200B}\u{200C}\u{200D}\u{200E}\u{200F}\u{202A}\u{202B}\u{202C}\u{202D}\u{202E}\u{2060}\u{2066}\u{2067}\u{2068}\u{2069}\u{FEFF}"))

@@ -90,10 +90,11 @@ actor MacHands: Hands {
 
     // MARK: Using
 
-    func use(_ id: String, steps: [JSON]) async throws -> [Content] {
+    func use(_ id: String, steps: [JSON], still: @Sendable () async throws -> Void) async throws -> [Content] {
         let pid = try await process(id)
         if things[id] == nil { _ = try list(id, pid) }
-        for (i, s) in steps.prefix(40).enumerated() {
+        for (i, s) in steps.enumerated() {
+            try await still()
             do {
                 if let p = s["press"].string { try await press(try thing(id, p), pid) }
                 else if let t = s["type"].string { try await type(t, into: try s["into"].string.map { try thing(id, $0) }, pid) }

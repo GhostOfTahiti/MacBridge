@@ -38,9 +38,16 @@ public struct Deed: Codable, Sendable, Identifiable, Equatable {
 
 /// Something risky that waits for the owner.
 @MainActor @Observable public final class Ask: Identifiable {
-    public enum Answer: Sendable, Equatable { case yes, no, late }
+    /// `stopped`: the gate shut, or the owner took something back, before the yes was used.
+    public enum Answer: Sendable, Equatable { case yes, no, late, stopped }
     public nonisolated let id: String
     public let agent: String, title: String, quote: String, note: String, why: String, made = Date.now
+    /// Everything a yes allows, word for word: the whole command, every file, every changed line. `quote` is only its short form.
+    public let full: String, code: Bool
+    /// What makes this one more dangerous than usual, such as running without the wall.
+    public let warning: String?
+    /// True when the short form leaves something out.
+    var isLong: Bool { full != quote }
     /// Only for the owner at this Mac, never from a phone.
     public let here: Bool
     /// A fresh random word. A phone signs it, so a yes fits this one request and no other.
@@ -51,8 +58,8 @@ public struct Deed: Codable, Sendable, Identifiable, Equatable {
     public internal(set) var answer: Answer?
     @ObservationIgnored var waiting: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored var buzzed = false
-    init(id: String, agent: String, title: String, quote: String, note: String, why: String, here: Bool, until: Date?) {
-        self.id = id; self.agent = agent; self.title = title; self.quote = quote; self.note = note; self.why = why; self.here = here; self.until = until
+    init(id: String, agent: String, title: String, quote: String, note: String, why: String, full: String, code: Bool, warning: String?, here: Bool, until: Date?) {
+        self.id = id; self.agent = agent; self.title = title; self.quote = quote; self.note = note; self.why = why; self.full = full; self.code = code; self.warning = warning; self.here = here; self.until = until
     }
 }
 
@@ -147,27 +154,34 @@ public struct Deed: Codable, Sendable, Identifiable, Equatable {
         return named.reduce(nil) { best, a in best.map { fit(a) > fit($0) } ?? true ? a : best }
     }
     public func update(_ agent: Agent) {
-        if let i = team.firstIndex(where: { $0.id == agent.id }) { team[i] = agent } else { team.append(agent) }
-        save()
+        if team.contains(where: { $0.id == agent.id }) { return change(agent.id) { $0 = agent } }
+        team.append(agent); save()
     }
     /// Changes one agent as it is right now, so nothing that happened since a card was opened is undone.
     public func change(_ id: Agent.ID, _ edit: (inout Agent) -> Void) {
         guard let i = team.firstIndex(where: { $0.id == id }) else { return }
-        let old = team[i].name; edit(&team[i])
-        if team[i].name != old {
+        let was = team[i], old = was.name; edit(&team[i])
+        let now = team[i]
+        if now.name != old {
             working[old] = nil
-            for j in jobs.values where j.agent == old { j.stop("\(settings.owner) renamed \(old) to \(team[i].name).") }
+            for j in jobs.values where j.agent == old { j.stop("\(settings.owner) renamed \(old) to \(now.name).") }
         }
+        if now.name != old || now.resting && !was.resting || !was.powers.isSubset(of: now.powers) || was.apps.contains(where: { !now.apps.contains($0) }) || was.makers.contains(where: { m in !now.makers.contains { $0.mark == m.mark } }) { takeBack(old) }
         save()
     }
     /// Agents are told apart by name, so two can't share one.
     public func taken(_ name: String, except id: Agent.ID? = nil) -> Bool { team.contains { $0.id != id && $0.name.caseInsensitiveCompare(name) == .orderedSame } }
     public func remove(_ agent: Agent) {
-        team.removeAll { $0.id == agent.id }; working[agent.name] = nil
+        team.removeAll { $0.id == agent.id }; working[agent.name] = nil; takeBack(agent.name)
         for j in jobs.values where j.agent == agent.name { j.stop("\(settings.owner) removed \(agent.name).") }
         save()
     }
-    public func change(_ s: Settings) { let moved = s.address != settings.address; settings = s; save(); if moved { onOutside?(true) } }
+    public func change(_ s: Settings) {
+        let was = settings; settings = s; save()
+        let tighter = was.work.contains { !s.work.contains($0) } || s.guarded.contains { !was.guarded.contains($0) } || s.secret.contains { !was.secret.contains($0) } || s.noSeeing == true && was.noSeeing != true || s.noPressing == true && was.noPressing != true
+        if tighter { takeBack(nil) }
+        if s.address != was.address { onOutside?(true) }
+    }
     public func places(for agent: String) -> Places { Places(settings, agent: agent, home: person, support: folder) }
 
     // MARK: The internet
@@ -177,7 +191,7 @@ public struct Deed: Codable, Sendable, Identifiable, Equatable {
     public func expect(_ minutes: Double) { expecting = minutes > 0 ? .now.addingTimeInterval(minutes * 60) : nil; onOutside?(false) }
     public func remove(_ link: Link) {
         links.removeAll { $0.id == link.id }
-        for i in team.indices { team[i].makers.removeAll { $0.mark == link.maker.mark } }
+        for i in team.indices where team[i].makers.contains(where: { $0.mark == link.maker.mark }) { team[i].makers.removeAll { $0.mark == link.maker.mark }; takeBack(team[i].name) }
         save(); onOutside?(false)
     }
     func join(_ app: String, _ host: String, number: String) async -> Link? {
@@ -192,8 +206,23 @@ public struct Deed: Codable, Sendable, Identifiable, Equatable {
     public func setShut(_ on: Bool) {
         guard trouble == nil || on else { return }
         shut = on; jobs.values.forEach { $0.freeze(on) }
-        if on { for a in asks where a.answer == nil && a.until != nil { a.until = nil } }
+        if on { takeBack(nil) }
         save()
+    }
+
+    /// The moment a call was let in. These numbers go up when the gate shuts, and for one agent when it loses something.
+    /// Right before a call changes anything they must still be the same. So a yes can't outlive a shut gate, not even one that opened again.
+    struct Stamp: Sendable, Equatable { let gate: Int, agent: Int }
+    @ObservationIgnored private var shuts = 0
+    @ObservationIgnored private var losses: [String: Int] = [:]
+    func stamp(_ agent: String) -> Stamp { Stamp(gate: shuts, agent: losses[agent.lowercased()] ?? 0) }
+    func still(_ agent: String, _ s: Stamp) throws { if shut || stamp(agent) != s { throw Refusal(refused(.stopped)) } }
+    /// Checks and acts in one go. The gate can't shut in between, because shutting it happens on this same actor.
+    func commit<T: Sendable>(_ agent: String, _ s: Stamp, _ act: @MainActor @Sendable () throws -> T) throws -> T { try still(agent, s); return try act() }
+    /// Whatever waits for a yes is cancelled, for one agent or for everybody, and a yes that wasn't used yet stops counting.
+    private func takeBack(_ agent: String?) {
+        if let agent { losses[agent.lowercased(), default: 0] += 1 } else { shuts += 1 }
+        for a in asks where agent == nil || a.agent.caseInsensitiveCompare(agent!) == .orderedSame { answer(a, .stopped) }
     }
     public func setResting(_ agent: Agent, _ on: Bool) {
         change(agent.id) { $0.resting = on }
@@ -225,22 +254,28 @@ public struct Deed: Codable, Sendable, Identifiable, Equatable {
 
     private var same: [String: Ask] = [:]
     func refused(_ a: Ask.Answer) -> String {
-        a == .late ? "\(settings.owner) didn't answer in time, so it's a no. Nothing changed. Carry on without it, or ask in chat."
-                   : "\(settings.owner) said no. Nothing changed. Don't try another way round."
+        switch a {
+        case .late: "\(settings.owner) didn't answer in time, so it's a no. Nothing changed. Carry on without it, or ask in chat."
+        case .stopped where shut: "The gate is shut. \(settings.owner) stopped all agents, so this was cancelled. Don't retry until told to."
+        case .stopped: "\(settings.owner) shut the gate or took something back while this waited, so it was cancelled. Don't retry unless told to."
+        default: "\(settings.owner) said no. Nothing changed. Don't try another way round."
+        }
     }
 
     /// Puts a request in front of the owner and waits. Two calls about the same thing share one request.
-    func ask(_ agent: String, title: String, quote: String, note: String, why: String, same key: String? = nil, here: Bool = false) async -> Ask.Answer {
-        let a: Ask
-        if let key, let old = same[key], old.answer == nil { a = old } else {
+    /// `full` is what the owner reads when the short `quote` isn't all of it.
+    func ask(_ agent: String, title: String, quote: String, note: String, why: String, full: String? = nil, code: Bool = false, warning: String? = nil, same key: String? = nil, here: Bool = false) async -> Ask.Answer {
+        guard !shut else { return .stopped }
+        let a: Ask, now = stamp(agent)
+        if let key, let old = same[key], old.answer == nil, old.full == full ?? quote { a = old } else {
             number += 1
-            a = Ask(id: "ask-\(number)", agent: agent, title: title, quote: quote, note: note, why: why, here: here, until: away ? nil : .now.addingTimeInterval(120))
+            a = Ask(id: "ask-\(number)", agent: agent, title: title, quote: quote, note: note, why: why, full: full ?? quote, code: code, warning: warning, here: here, until: away ? nil : .now.addingTimeInterval(120))
             asks.append(a); if let key { same[key] = a }
             onAsk?(a); if away { buzz(a) }
             Task { await self.watch(a) }
         }
         if a.answer == nil { await withCheckedContinuation { a.waiting.append($0) } }
-        return a.answer ?? .late
+        return a.answer == .yes && (shut || stamp(agent) != now) ? .stopped : a.answer ?? .late
     }
     private func watch(_ a: Ask) async {
         while a.answer == nil {
@@ -252,7 +287,7 @@ public struct Deed: Codable, Sendable, Identifiable, Equatable {
     }
     /// A yes comes from the app after Touch ID, or from a phone whose signature was checked.
     public func answer(_ a: Ask, _ say: Ask.Answer) {
-        guard a.answer == nil else { return }
+        guard a.answer == nil, say != .yes || !shut else { return }
         a.answer = say; asks.removeAll { $0.id == a.id }; same = same.filter { $0.value.id != a.id }
         a.waiting.forEach { $0.resume() }; a.waiting = []
     }
@@ -341,9 +376,14 @@ extension Gate {
     }
     public func pretendOutside() { if isDemo { settings.address = "macbridge.example.com"; reach(true, phones: true); phones = [Phone(id: "demo", name: "iPhone", made: .now.addingTimeInterval(-86_400 * 3), passkey: Data(), place: nil)]; links = [("ChatGPT", 9), ("Claude", 6), ("Grok", 2)].map { Link(app: $0.0, host: "", made: .now.addingTimeInterval(-86_400 * $0.1)) } } }
     public func pretendDeed(_ n: String) { if isDemo { done(n, "changed a file in Lighthouse"); note(n, doing: ["Saving three files", "Fixing a broken link", "Checking a page in Chrome", "Comparing two screenshots"].randomElement()!) } }
-    public func pretendAsk(_ n: String, second: Bool = false, away on: Bool = false) {
+    public func pretendAsk(_ n: String, second: Bool = false, long: Bool = false, away on: Bool = false) {
         guard isDemo else { return }
         away = on
+        if long {
+            let c = "cd ~/MacBridge/Projects/Lighthouse\nnpm run build\nnpm test\n\n# put the new version online\nrsync -av --delete dist/ web@lighthouse.example:/srv/lighthouse/\nssh web@lighthouse.example 'systemctl restart lighthouse'\n\ngit tag v2.4.0\ngit push origin main --tags\necho \"Lighthouse 2.4.0 is online\""
+            Task { _ = await ask(n, title: "send Lighthouse to GitHub", quote: Plain.clean(c), note: "In ~/MacBridge/Projects/Lighthouse", why: "The tests pass, so it's ready to share.", full: c, code: true, warning: Plain.noWall) }
+            return
+        }
         Task { _ = second ? await ask(n, title: "delete Old builds for good", quote: "Old builds", note: "214 files, 1.2 GB, inside Lighthouse", why: "These are leftovers from last week.")
             : await ask(n, title: "change your Agents rules", quote: "Ask before you send an email.", note: "One new line in Team.md", why: "You told me this in chat today.") }
     }

@@ -7,7 +7,8 @@ public protocol Hands: Sendable {
     /// The words on element `e12` from the last look.
     func label(_ id: String, _ element: String) async -> String?
     func look(_ id: String, picture: Bool) async throws -> [Content]
-    func use(_ id: String, steps: [JSON]) async throws -> [Content]
+    /// `still` throws when the owner has shut the gate meanwhile. It's asked before every step.
+    func use(_ id: String, steps: [JSON], still: @Sendable () async throws -> Void) async throws -> [Content]
     func chrome(_ action: String, _ a: JSON) async throws -> [Content]
 }
 
@@ -72,9 +73,10 @@ public struct Toolbox: Sendable {
     /// One call from an agent. `ticket` names it, so a slow one can be picked up later.
     func call(_ tool: String, _ a: JSON, as name: String, from maker: Maker, ticket: String) async throws -> [Content] {
         guard Self.all.contains(where: { $0["name"].string == tool }) else { throw Refusal("There's no tool called \(tool).") }
-        let me = try await gate.admit(name, maker, power: Self.powers[tool])
+        guard !a.hasZero else { throw Refusal("A text in this call has a hidden zero in it. Take it out.") }
+        let stamp = await gate.stamp(name), me = try await gate.admit(name, maker, power: Self.powers[tool])
         let p = await gate.places(for: me.name)
-        let c = Caller(gate: gate, name: me.name, places: p, keep: Keep(trash: p.trash, agent: me.name), why: Plain.clean(a["why"].string ?? ""))
+        let c = Caller(gate: gate, name: me.name, stamp: stamp, places: p, keep: Keep(trash: p.trash, agent: me.name), why: Plain.clean(a["why"].string ?? ""))
         if let d = a["doing"].string, !d.isEmpty { await gate.note(me.name, doing: Plain.clean(d, 60)) } else { await gate.note(me.name, doing: Self.doing[tool] ?? "Working") }
         switch tool {
         case "read": return try await read(a, c)
@@ -92,15 +94,23 @@ public struct Toolbox: Sendable {
     private static let doing = ["read": "Reading", "find": "Looking for a file", "write": "Writing a file", "edit": "Editing a file", "move": "Moving files", "delete": "Clearing up", "look": "Looking at an app", "use": "Using an app", "chrome": "Using Chrome", "team": "Checking who's here"]
 
     struct Caller: Sendable {
-        let gate: Gate, name: String, places: Places, keep: Keep, why: String
-        /// Carries on if it's free or the owner says yes. Otherwise throws.
-        func pass(_ access: Access, quote: String, note: String, same: String? = nil) async throws {
+        let gate: Gate, name: String, stamp: Gate.Stamp, places: Places, keep: Keep, why: String
+        /// Throws if the gate shut, or this agent lost something, since the call came in. Asked right before anything happens.
+        func still() async throws { try await gate.still(name, stamp) }
+        /// The same, and then acts before the gate could shut. Only for things that take no time.
+        func commit<T: Sendable>(_ act: @MainActor @Sendable () throws -> T) async throws -> T { try await gate.commit(name, stamp, act) }
+        /// Carries on if it's free or the owner says yes. Otherwise throws. The owner always sees `full`, all of what will happen.
+        /// It's made from the same values that are used afterwards, and what's too long to read can't be allowed.
+        func pass(_ access: Access, quote: String, note: String, full: String? = nil, code: Bool = false, warning: String? = nil, same: String? = nil) async throws {
             switch access {
             case .free: return
             case .never(let m): throw Refusal(m)
             case .ask(let title):
-                let r = await gate.ask(name, title: title, quote: Plain.clean(quote), note: Plain.clean(note), why: why, same: same)
+                let all = Plain.shown(full ?? quote), owner = await gate.settings.owner
+                guard all.count <= Plain.longest else { throw Refusal("That's too much for \(owner) to read in one request, so it can't be allowed. Split it into smaller steps.") }
+                let r = await gate.ask(name, title: Plain.clean(title), quote: Plain.clean(quote), note: Plain.clean(note, 1500), why: why, full: all, code: code, warning: warning, same: same)
                 guard r == .yes else { throw Refusal(await gate.refused(r)) }
+                try await still()
             }
         }
         /// Throwaway files in a Scratch folder don't need an old version kept.
@@ -119,6 +129,7 @@ public struct Toolbox: Sendable {
         for raw in paths.prefix(30) {
             let p = c.places.full(raw)
             try await c.pass(c.places.read(p), quote: base(p), note: "In \(c.places.short((p as NSString).deletingLastPathComponent))", same: "read \(c.name) \(p)")
+            try await c.still()
             do {
                 let r = try Files.read(p, from: a["from"].int ?? 1, lines: a["lines"].int ?? 2000)
                 await gate.saw(c.name, p)
@@ -141,8 +152,9 @@ public struct Toolbox: Sendable {
             args = ["/usr/bin/find", folder, "("] + hide + [")", "-prune", "-o", "-iname", "*\(a["name"].string ?? "")*", "-print"]
         }
         let job = Job(id: "find", agent: c.name)
-        try job.start(["/usr/bin/sandbox-exec", "-p", Wall.profile(c.places, writable: [], internet: false)] + args, folder: "/", env: ["PATH": "/usr/bin:/bin"], seconds: 30) {}
-        await job.wait(32)
+        let line = ["/usr/bin/sandbox-exec", "-p", Wall.profile(c.places, writable: [], internet: false)] + args
+        try await c.commit { try job.start(line, folder: "/", env: ["PATH": "/usr/bin:/bin"], seconds: 30) {} }
+        await job.wait(32); try await c.still()
         let lines = job.output.split(separator: "\n").filter { !$0.hasSuffix("Operation not permitted") && !$0.hasSuffix("Permission denied") }
         await gate.done(c.name, "looked for files", "In \(c.places.place(folder))")
         return [.text(lines.isEmpty ? "Nothing found." : lines.prefix(200).map { $0.count > 300 ? $0.prefix(300) + "…" : $0 }.joined(separator: "\n") + (lines.count > 200 ? "\n… \(lines.count - 200) more. Narrow it down." : ""))]
@@ -154,10 +166,15 @@ public struct Toolbox: Sendable {
         var access = c.places.write(p), s = stat()
         if lstat(p, &s) == 0, s.st_mode & S_IFMT == S_IFREG, s.st_nlink > 1, access == .free { access = .ask("change a file that's also somewhere else") }
         let before = Files.modified(p)
-        try await c.pass(access, quote: d.quote, note: d.note)
-        guard Files.modified(p) == before else { throw Refusal("The file changed while you were waiting. Read it again.") }
-        let kept = old != nil && !c.scratch(p) ? try c.keep.copy(p, topic: c.places.place(p)) : nil
-        try Files.write(text, to: p, places: c.places)
+        try await c.pass(access, quote: d.quote, note: "\(d.note), in \(c.places.short((p as NSString).deletingLastPathComponent))", full: access == .free ? nil : Files.change(old, text), code: true)
+        let draft = try Files.draft(text, for: p, places: c.places), kept: String?
+        do {
+            kept = try await c.commit {
+                guard Files.modified(p) == before else { throw Refusal("The file changed while you were waiting. Read it again.") }
+                let kept = old != nil && !c.scratch(p) ? try c.keep.copy(p, topic: c.places.place(p)) : nil
+                try Files.swap(draft, p); return kept
+            }
+        } catch { unlink(draft); throw error }
         await gate.saw(c.name, p); await gate.touch(c.name, [p])
         await gate.done(c.name, old == nil ? "made \(base(p))" : "changed \(base(p))", "\(d.note)\nIn \(c.places.short((p as NSString).deletingLastPathComponent))")
         return [.text("Saved \(c.places.short(p)). \(d.note)." + (kept.map { " Old version: \(c.places.short($0))" } ?? ""))]
@@ -190,7 +207,8 @@ public struct Toolbox: Sendable {
         guard access(from, F_OK) == 0 else { throw Refusal("There's nothing at \(c.places.short(from)).") }
         guard access(to, F_OK) != 0 || Places.fold(from) == Places.fold(to) else { throw Refusal("There's already something at \(c.places.short(to)). Give the full new path.") }
         guard !Places.inside(to, from) || Places.fold(from) == Places.fold(to) else { throw Refusal("A folder can't go inside itself.") }
-        for x in [from, to] { try await c.pass(c.places.write(x), quote: "\(base(from)) to \(c.places.short(to))", note: "Moves it, nothing is replaced", same: "move \(from) \(to)") }
+        for x in [from, to] { try await c.pass(c.places.write(x), quote: "\(base(from)) to \(c.places.short(to))", note: "Moves it, nothing is replaced", full: "\(c.places.short(from))\n→ \(c.places.short(to))", code: true, same: "move \(from) \(to)") }
+        try await c.still()
         try Keep.makeFolder(for: to)
         try FileManager.default.moveItem(atPath: from, toPath: to)
         await gate.touch(c.name, [from, to])
@@ -204,15 +222,18 @@ public struct Toolbox: Sendable {
         for p in paths where access(p, F_OK) != 0 { throw Refusal("There's nothing at \(c.places.short(p)).") }
         let what = paths.count == 1 ? base(paths[0]) : "\(paths.count) things"
         for p in paths { if case .never(let m) = c.places.write(p) { throw Refusal(m) } }
-        let facts = "\(Files.weigh(paths)), inside \(c.places.place((paths[0] as NSString).deletingLastPathComponent))"
+        let homes = Set(paths.map { c.places.place(($0 as NSString).deletingLastPathComponent) }).sorted()
+        let facts = "\(Files.weigh(paths)), inside \(homes.count > 4 ? "\(homes.count) places" : homes.formatted(.list(type: .and).locale(Locale(identifier: "en_GB"))))"
+        let all = paths.map { c.places.short($0) + (Files.isFolder($0) ? "/" : "") }.joined(separator: "\n")
         let mine = paths.allSatisfy { c.scratch($0) && c.places.write($0) == .free }
         if forever, !mine {
-            try await c.pass(.ask("delete \(what) for good"), quote: paths.prefix(3).map(base).joined(separator: ", "), note: facts)
-        } else if let risky = paths.first(where: { c.places.write($0) != .free }) {
-            try await c.pass(c.places.write(risky), quote: what, note: "Moves to the trash folder: \(facts)")
+            try await c.pass(.ask("delete \(what) for good"), quote: paths.prefix(3).map(base).joined(separator: ", ") + (paths.count > 3 ? " and \(paths.count - 3) more" : ""), note: facts, full: all, code: true, warning: "This can't be taken back.")
+        } else {
+            let risky = paths.map(c.places.write).filter { $0 != .free }
+            if let one = risky.first { try await c.pass(risky.allSatisfy { $0 == one } ? one : .ask("move \(what) to the trash"), quote: what, note: "Moves to the trash folder: \(facts)", full: all, code: true) }
         }
         var kept: [String] = []
-        for p in paths { if forever || mine { try FileManager.default.removeItem(atPath: p) } else { kept.append(try c.keep.remove(p, topic: c.places.place(p))) } }
+        for p in paths { try await c.still(); if forever || mine { try FileManager.default.removeItem(atPath: p) } else { kept.append(try c.keep.remove(p, topic: c.places.place(p))) } }
         await gate.touch(c.name, paths)
         await gate.done(c.name, forever || mine ? "deleted \(what)" : "moved \(what) to the trash", facts)
         return [.text(kept.isEmpty ? "Deleted." : "Moved to " + kept.map(c.places.short).joined(separator: ", "))]
@@ -236,7 +257,7 @@ public struct Toolbox: Sendable {
                 checked = "Checked against known malware first. Nothing found."
             } else { checked = "The malware list couldn't be reached, so this wasn't checked." }
         }
-        if outside { try await c.pass(.ask(Plain.outside(command, place: place)), quote: command, note: "In \(c.places.short(folder)). " + (checked.isEmpty ? "This runs without the wall." : checked)) }
+        if outside { try await c.pass(.ask(Plain.outside(command, place: place)), quote: command, note: "In \(c.places.short(folder))" + (checked.isEmpty ? "" : ". " + checked), full: command, code: true, warning: Plain.noWall) }
 
         let temp = NSTemporaryDirectory() + "MacBridge/\(ticket)-\(UUID().uuidString.prefix(6))"
         try FileManager.default.createDirectory(atPath: temp, withIntermediateDirectories: true)
@@ -251,13 +272,13 @@ public struct Toolbox: Sendable {
                        "GIT_TEMPLATE_DIR": "", "GIT_TERMINAL_PROMPT": "0", "PYTHONDONTWRITEBYTECODE": "1"]) { $1 }
         }
         let args = (outside ? [] : ["/usr/bin/sandbox-exec", "-p", Wall.profile(c.places, writable: writable, internet: internet)]) + ["/bin/zsh", "-f", "-c", command]
-        let job = Job(id: ticket, agent: c.name), box = Box<Before.Changes>()
-        await gate.started(job)
-        try job.start(args, folder: folder, env: env, seconds: Double(min(max(a["minutes"].int ?? 10, 1), 120)) * 60) {
+        let job = Job(id: ticket, agent: c.name), box = Box<Before.Changes>(), vars = env, seconds = Double(min(max(a["minutes"].int ?? 10, 1), 120)) * 60
+        let after = { @Sendable in
             if let before { box.value = before.settle(c.keep, topic: place) }
             try? FileManager.default.removeItem(atPath: temp)
         }
-        if await gate.shut { job.freeze(true) }
+        // It starts in the same moment as the last check, and the gate knows it from then on, so shutting stops it.
+        do { try await c.commit { try job.start(args, folder: folder, env: vars, seconds: seconds, after: after); gate.started(job) } } catch { after(); throw error }
         await job.wait(7300)
         await gate.ended(job)
 
@@ -296,16 +317,26 @@ public struct Toolbox: Sendable {
         if app.id == "com.google.Chrome" { throw Refusal("Use the chrome tool for Chrome.") }
         try await mayUse(app.id, app.name, looking: tool == "look", c, me)
         await gate.note(c.name, doing: Self.inApp(Plain.clean(a["doing"].string ?? "", 60), app.name))
+        try await c.still()
         if tool == "look" {
             let r = try await hands.look(app.id, picture: a["picture"].bool ?? true)
             await gate.done(c.name, "looked at \(app.name)"); return r
         }
         let steps = a["steps"].array
         guard !steps.isEmpty else { throw Refusal("`steps` is missing.") }
-        for s in steps { if let raw = s["press"].string ?? s["menu"].string, case let b = await hands.label(app.id, raw) ?? raw, Self.isFinal(b) {
-            try await c.pass(.ask("press \"\(Plain.clean(b, 40))\" in \(app.name)"), quote: b, note: "This can't be taken back")
-        } }
-        let r = try await hands.use(app.id, steps: steps)
+        guard steps.count <= 40 else { throw Refusal("At most 40 steps at a time.") }
+        var all: [String] = [], last: [String] = []
+        for s in steps {
+            func name(_ k: String) async -> String? { if let raw = s[k].string { await hands.label(app.id, raw) ?? raw } else { nil } }
+            let press = await name("press"), into = await name("into"), on = await name("scroll")
+            if let b = press ?? s["menu"].string, Self.isFinal(b) { last.append(b) }
+            all.append(press.map { "Press \"\($0)\"" } ?? s["type"].string.map { "Type\(into.map { " into \"\($0)\"" } ?? ""): \($0)" } ?? s["key"].string.map { "Press the keys \($0)" } ?? s["menu"].string.map { "Choose \($0) in the menu" } ?? on.map { "Scroll in \"\($0)\"" } ?? s["wait"].int.map { "Wait \($0) s" } ?? "Something MacBridge doesn't know")
+        }
+        // The owner reads every step up to the last one, so nothing slips in beside a button.
+        for b in last {
+            try await c.pass(.ask("press \"\(Plain.clean(b, 40))\" in \(app.name)"), quote: b, note: "This can't be taken back", full: all.count == 1 ? b : all.enumerated().map { "\($0 + 1). \($1)" }.joined(separator: "\n"))
+        }
+        let r = try await hands.use(app.id, steps: steps) { try await c.still() }
         await gate.done(c.name, "used \(app.name)", Plain.clean(a["doing"].string ?? "", 80))
         return r
     }
@@ -314,7 +345,7 @@ public struct Toolbox: Sendable {
         let risky = Self.everyTime.contains(id)
         if risky ? await !gate.recent("\(c.name) \(id)") : !me.apps.contains(id) {
             try await c.pass(.ask("\(looking ? "see" : "use") \(name)"), quote: name, note: risky ? "Allowed for the next 10 minutes" : "You only need to allow this app once", same: "app \(c.name) \(id)")
-            await gate.allow(c.name, id, always: !risky)
+            try await c.commit { gate.allow(c.name, id, always: !risky) }
         }
         try await gate.turn(c.name, id, name)
     }
@@ -333,6 +364,7 @@ public struct Toolbox: Sendable {
             guard let u = URL(string: try need(a, "url")), ["http", "https"].contains(u.scheme?.lowercased()) else { throw Refusal("Only web addresses can be opened.") }
         }
         if action == "press", let n = a["name"].string, Self.isFinal(n) { try await c.pass(.ask("press \"\(Plain.clean(n, 40))\" in Chrome"), quote: n, note: "This can't be taken back") }
+        try await c.still()
         let r = try await hands.chrome(action, a)
         await gate.done(c.name, ["tabs": "looked at your Chrome tabs", "open": "opened a page in Chrome", "read": "read a page in Chrome", "press": "pressed a button in Chrome", "type": "typed in Chrome", "close": "closed a Chrome tab"][action] ?? "used Chrome",
             a["url"].string.flatMap { URL(string: $0)?.host() } ?? "")

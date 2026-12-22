@@ -27,9 +27,15 @@ enum Page { case gate, team, history, setup }
     @ObservationIgnored let gate: Gate
     init(_ gate: Gate) { self.gate = gate }
 
+    /// Requests that are longer than their box, and the ones that were read to the end. Nobody can allow what they couldn't see.
+    var long: Set<Ask.ID> = []
+    var read: Set<Ask.ID> = []
+    func unread(_ a: Ask) -> Bool { long.contains(a.id) && !read.contains(a.id) }
+
     /// A request on the screen listens for the finger by itself, so there's nothing to click first.
     func listen(_ a: Ask) async {
         try? await Task.sleep(for: .seconds(0.7))       // a finger that was already on the sensor doesn't count
+        while unread(a), a.answer == nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
         let c = LAContext()
         guard listens, sensor == nil, a.answer == nil, !Task.isCancelled else { return }
         guard c.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else { missed = true; return }
@@ -47,7 +53,7 @@ enum Page { case gate, team, history, setup }
 
     /// The button asks through macOS's own window, which also takes the Mac's password. No is one click.
     func allow(_ a: Ask) async {
-        guard touching == nil else { return }
+        guard touching == nil, !unread(a) else { return }
         // The press that brings the pop-up back to the front only wakes its sensor.
         if sensor != nil, activeSince.timeIntervalSinceNow > -0.5 { return }
         stopListening()
@@ -101,7 +107,7 @@ struct GatePage: View {
                     .offset(x: 460).accessibilityElement().accessibilityLabel(words(lines))
                 Group { if let ask, !gate.shut { Asking(ask: ask) } else { here } }
                     .frame(width: 400, alignment: .topLeading).padding(.leading, 40).padding(.top, 104)
-                Text(caption(lines)).type(14, .regular, Look.quiet).padding(.leading, 40).frame(width: 460, height: 760 - 28, alignment: .bottomLeading)
+                Text(ask.map { $0.warning != nil || desk.long.contains($0.id) } == true && !gate.shut ? "" : caption(lines)).type(14, .regular, Look.quiet).padding(.leading, 40).frame(width: 460, height: 760 - 28, alignment: .bottomLeading)
             }
         }
     }
@@ -192,9 +198,9 @@ struct Asking: View {
         VStack(alignment: .leading, spacing: 0) {
             Coin(agent: gate.agent(ask.agent) ?? .init(name: ask.agent, role: "", group: "", color: "#F0AE55"), size: 92, gap: 4, ring: 3).padding(.leading, 7)
             Text("\(ask.agent) wants to \(ask.title)").type(34, .medium).kerning(-0.3).lineLimit(3).minimumScaleFactor(0.7).padding(.top, 24)
-            Facts(ask: ask, fill: Look.panel).padding(.top, 18)
+            Facts(ask: ask, fill: Look.panel, room: ask.warning == nil ? 130 : 96).padding(.top, 18)
             VStack(spacing: 10) {
-                Button(desk.ready ? "Touch the sensor to allow" : "Allow with Touch ID") { Task { await desk.allow(ask) } }.buttonStyle(Main(height: 52)).background { Sensor(popup: false) }
+                Button(desk.unread(ask) ? "Scroll down to read it all" : desk.ready ? "Touch the sensor to allow" : "Allow with Touch ID") { Task { await desk.allow(ask) } }.buttonStyle(Main(height: 52)).disabled(desk.unread(ask)).opacity(desk.unread(ask) ? 0.55 : 1).background { Sensor(popup: false) }
                 Button("Don't allow") { desk.refuse(ask) }.buttonStyle(Quiet(height: 48))
             }.padding(.top, 20)
             Left(ask: ask, tail: " left. No answer counts as a no.").padding(.top, 12)
@@ -204,14 +210,39 @@ struct Asking: View {
 /// The facts come from MacBridge. The agent's own words are always marked as its own.
 struct Facts: View {
     let ask: Ask, fill: Color
+    var room: CGFloat = 66
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                if !ask.quote.isEmpty { Text(ask.quote).type(16, .medium).lineLimit(3) }
+            VStack(alignment: .leading, spacing: 4) {
+                Whole(ask: ask, room: room)
                 Text(ask.note).type(14, .regular, Look.soft).fixedSize(horizontal: false, vertical: true)
+                if let w = ask.warning { Text(w).type(14, .medium, Look.amber).fixedSize(horizontal: false, vertical: true) }
             }.padding(.horizontal, 17).padding(.vertical, 13).frame(maxWidth: .infinity, alignment: .leading).background(fill, in: .rect(cornerRadius: 14))
             if !ask.why.isEmpty { Text("\(ask.agent) says: \(ask.why)").type(15, .regular, Look.soft).lineLimit(3) }
         }
+    }
+}
+/// All of what a yes allows. When it doesn't fit it scrolls, and only its end makes a yes possible.
+struct Whole: View {
+    @Environment(Desk.self) private var desk
+    let ask: Ask, room: CGFloat
+    @State private var tall: CGFloat?
+    var body: some View {
+        if !ask.full.isEmpty {
+            ScrollView {
+                Text(ask.full).font(ask.code ? .system(size: 13, weight: .medium, design: .monospaced) : .custom("ZenKakuGothicNew-Medium", fixedSize: 16)).foregroundStyle(Look.ink)
+                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in tall = h; if h > room + 1 { desk.long.insert(ask.id) } else { desk.long.remove(ask.id) } }
+            }
+            .scrollDisabled((tall ?? 0) <= room + 1).scrollIndicators(desk.unread(ask) ? .visible : .automatic).frame(height: min(tall ?? room, room))
+            .onScrollGeometryChange(for: Bool.self) { g in g.contentSize.height > 0 && g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 6 } action: { _, end in if end, (tall ?? 0) > room { desk.read.insert(ask.id) } }
+            .mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .black.opacity(desk.unread(ask) ? 0.15 : 1)], startPoint: .top, endPoint: .bottom).frame(height: min(22, (tall ?? 0) / 3)) } }
+        }
+    }
+    /// How tall a pop-up has to be for this request, within reason.
+    static func extra(_ ask: Ask) -> CGFloat {
+        let wide = ask.code ? 33 : 30, lines = ask.full.split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { $0 + max(1, ($1.count + wide - 1) / wide) }
+        return min(190, CGFloat(max(0, lines - 3)) * 17) + (ask.warning == nil ? 0 : 84)
     }
 }
 struct Left: View {
@@ -246,24 +277,24 @@ struct AskPanel: View {
                     Button { Task { await desk.allow(ask) } } label: { Finger(on: desk.touching == ask.id || ask.answer == .yes) }
                         .buttonStyle(.plain).pressable().offset(x: 12, y: 12).accessibilityLabel("Allow with Touch ID")
                 }
-                Text(ask.answer != nil ? " " : desk.missed || !desk.active ? "Press the moon" : "Touch to allow").type(16, .medium).padding(.top, 22)
+                Text(ask.answer != nil ? " " : desk.unread(ask) ? "Scroll to the end first" : desk.missed || !desk.active ? "Press the moon" : "Touch to allow").type(16, .medium).padding(.top, 22)
                 if ask.answer == nil { Left(ask: ask) } else { Text(" ").type(14) }
             }.frame(width: 208)
             VStack(alignment: .leading, spacing: 0) {
                 if let r = ask.answer {
                     Spacer()
-                    Text(r == .yes ? "Allowed this once" : r == .no ? "Not allowed" : "Time ran out").type(25, .medium)
+                    Text(r == .yes ? "Allowed this once" : r == .no ? "Not allowed" : r == .stopped ? "Cancelled" : "Time ran out").type(25, .medium)
                     Text(r == .yes ? "\(ask.agent) has been told." : "\(ask.agent) has been told. Nothing changed.").type(16, .regular, Look.soft).padding(.top, 8)
                     Spacer()
                 } else {
                     Text("\(ask.agent) wants to \(ask.title)").type(25, .medium).lineLimit(3).minimumScaleFactor(0.75).fixedSize(horizontal: false, vertical: true)
-                    Facts(ask: ask, fill: Look.raised).padding(.top, 14)
+                    Facts(ask: ask, fill: Look.raised, room: 66 + Whole.extra(ask) - (ask.warning == nil ? 0 : 84)).padding(.top, 14)
                     Spacer(minLength: 12)
                     Button("Don't allow") { desk.refuse(ask) }.buttonStyle(Quiet())
                 }
             }.frame(width: 300)
         }
-        .padding(.init(top: 34, leading: 32, bottom: 32, trailing: 34)).frame(width: 620, height: 350).background(Look.night).preferredColorScheme(.dark)
+        .padding(.init(top: 34, leading: 32, bottom: 32, trailing: 34)).frame(width: 620, height: 350 + Whole.extra(ask)).background(Look.night).preferredColorScheme(.dark)
         .task(id: ask.id) { await desk.listen(ask) }.onDisappear { desk.stopListening() }
     }
 }

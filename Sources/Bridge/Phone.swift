@@ -27,6 +27,7 @@ extension Gate {
             if m["do"].string == "hello" { return ["push": .string(Push.key(folder) ?? ""), "challenge": .string(Ask.word())] }
             guard let key = m["key"].string, key.count >= 43, let passkey = Data(web: m["public"].string), (try? P256.Signing.PublicKey(derRepresentation: passkey)) != nil else { return ["no": "This phone's key can't be used."] }
             let name = Plain.clean(m["name"].string ?? "Phone", 20)
+            guard !shut else { return ["no": "Open the gate on your Mac first."] }
             guard await ask(name, title: "answer for you", quote: "See every request, and say yes with Face ID", note: "Only allow this for the phone in your hand.", why: "", here: true) == .yes, pairing != nil else { return ["no": "It was turned away on your Mac."] }
             let new = Phone(id: Phone.mark(key), name: name, made: .now, passkey: passkey, place: Push.Place(m["push"]))
             pairing = nil; phones.append(new); save(); onOutside?(false)
@@ -36,9 +37,10 @@ extension Gate {
         guard let i = phones.firstIndex(where: { $0.id == Phone.mark(m["key"].string ?? "") }) else { return ["out": true] }
         switch m["do"].string {
         case "list":
-            return ["shut": .bool(shut), "push": .string(Push.key(folder) ?? ""), "asks": .array(asks.map { a in
-                let who = agent(a.agent)
-                return ["id": .string(a.word), "agent": .string(a.agent), "color": .string(who?.color ?? "#F0AE55"), "title": .string(a.title), "quote": .string(a.quote), "note": .string(a.note), "why": .string(a.why), "here": .bool(a.here), "until": a.until.map { .number(($0.timeIntervalSince1970 * 1000).rounded()) } ?? .null]
+            // A page that can't show all of a request yet says so by not asking for it. Then the yes has to come from the Mac.
+            return ["shut": .bool(shut), "push": .string(Push.key(folder) ?? ""), "asks": .array(asks.enumerated().map { i, a in
+                let who = agent(a.agent), new = m["full"].bool == true
+                return ["full": .string(new && i == 0 ? a.full : ""), "code": .bool(a.code), "warning": new ? a.warning.map { .string($0) } ?? .null : .null, "id": .string(a.word), "agent": .string(a.agent), "color": .string(who?.color ?? "#F0AE55"), "title": .string(a.title), "quote": .string(a.quote), "note": .string(new ? a.note : [a.note, a.warning].compactMap { $0 }.joined(separator: ". ")), "why": .string(a.why), "here": .bool(a.here || a.isLong && !new), "until": a.until.map { .number(($0.timeIntervalSince1970 * 1000).rounded()) } ?? .null]
             })]
         case "push":
             if let p = Push.Place(m["push"]), p != phones[i].place { phones[i].place = p; save() }
@@ -47,9 +49,10 @@ extension Gate {
             guard let f = agent(m["agent"].string ?? "")?.photo, let d = FileManager.default.contents(atPath: folder + "/Photos/" + (f as NSString).lastPathComponent), d.count < 1_000_000 else { return [:] }
             return ["face": .string("data:image/jpeg;base64," + d.base64EncodedString())]
         case "answer":
-            guard let a = asks.first(where: { $0.word == m["id"].string }) else { return ["late": true, "no": "It was answered on your Mac, or it ran out of time."] }
+            guard let a = asks.first(where: { $0.word == m["id"].string }) else { return shut ? ["no": "The gate is shut, so nothing was allowed."] : ["late": true, "no": "It was answered on your Mac, or it ran out of time."] }
             let yes = m["yes"].bool == true
             guard !yes || !a.here && phones[i].signed(m, a.word, address) else { return ["no": "Face ID didn't check out, so nothing was allowed."] }
+            guard !yes || !a.isLong || m["full"].bool == true else { return ["no": "This page can't show all of it. Say yes on your Mac."] }
             answer(a, yes ? .yes : .no); done(a.agent, "got your \(yes ? "yes" : "no") from your \(phones[i].name)", "To \(a.title)\n\(a.quote)")
             return ["ok": true]
         default: return ["out": true]

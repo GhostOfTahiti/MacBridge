@@ -1,7 +1,7 @@
 import Bridge
 import Foundation
 
-/// `MacBridge demo fresh|gate|ask|menu|team|history|setup|shut`: made-up agents in a throwaway folder, for pictures and for trying the look.
+/// `MacBridge demo fresh|gate|ask|long|reading|waiting|menu|team|history|setup|shut`: made-up agents in a throwaway folder, for pictures and for trying the look.
 @MainActor enum Demo {
     static func gate(_ page: String) -> Gate {
         let g = Gate(folder: NSTemporaryDirectory() + "MacBridge-demo-\(ProcessInfo.processInfo.processIdentifier)")
@@ -30,6 +30,8 @@ import Foundation
         case "shut": g.setShut(true)
         case "picked": desk.picked = names[0]
         case "ask", "asking", "menu": g.pretendAsk(names[0])
+        case "long", "reading": g.pretendAsk(names[min(1, names.count - 1)], long: true)
+        case "waiting": desk.page = .history; g.pretendAsk(names[min(1, names.count - 1)], long: true, away: true); g.pretendAsk(names[min(2, names.count - 1)], second: true, away: true)
         default: break
         }
         guard page == "gate" else { return }

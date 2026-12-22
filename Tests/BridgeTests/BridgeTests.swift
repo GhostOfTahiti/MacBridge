@@ -44,7 +44,7 @@ struct NoHands: Hands {
     func find(_ app: String) async -> (name: String, id: String)? { nil }
     func label(_ id: String, _ element: String) async -> String? { nil }
     func look(_ id: String, picture: Bool) async throws -> [Content] { [] }
-    func use(_ id: String, steps: [JSON]) async throws -> [Content] { [] }
+    func use(_ id: String, steps: [JSON], still: @Sendable () async throws -> Void) async throws -> [Content] { [] }
     func chrome(_ action: String, _ a: JSON) async throws -> [Content] { [] }
 }
 
@@ -104,7 +104,7 @@ struct NoHands: Hands {
         let w = try await World(), f = w.root + "/rules/Team.md"
         async let said = w.answer(.no)
         await #expect(throws: Refusal.self) { try await w.call("edit", ["path": .string(f), "old": "Kepler\n", "new": "Kepler\nAda reports to Juno.\n"]) }
-        #expect(await said == "Ann wants to change your rules | Ada reports to Juno. | One new line in Team.md")
+        #expect(await said.hasPrefix("Ann wants to change your rules | Ada reports to Juno. | One new line in Team.md, in "))
         #expect(w.text("rules/Team.md") == "Kepler\n")
         async let yes = w.answer(.yes)
         _ = try await w.call("edit", ["path": .string(f), "old": "Kepler\n", "new": "Kepler\nAda\n"]); _ = await yes
@@ -214,6 +214,157 @@ struct NoHands: Hands {
         w.gate.away = false; #expect(w.gate.asks.count == 1); #expect(w.has("work/App/a.txt"))
         w.gate.answer(w.gate.asks[0], .yes); _ = try await t.value
         #expect(!w.has("work/App/a.txt"))
+    }
+}
+
+/// A Mac with one app, Paint. Every step goes into `did`.
+struct OneApp: Hands {
+    let did: Box<[JSON]>, pause: Double
+    init(pause: Double) { did = Box(); self.pause = pause }
+    func find(_ app: String) async -> (name: String, id: String)? { ("Paint", "paint") }
+    func label(_ id: String, _ element: String) async -> String? { ["e1": "Send", "e2": "To"][element] }
+    func look(_ id: String, picture: Bool) async throws -> [Content] { did.value = (did.value ?? []) + ["look"]; return [] }
+    func use(_ id: String, steps: [JSON], still: @Sendable () async throws -> Void) async throws -> [Content] {
+        for s in steps { try await still(); did.value = (did.value ?? []) + [s]; try await Task.sleep(for: .seconds(pause)) }
+        return []
+    }
+    func chrome(_ action: String, _ a: JSON) async throws -> [Content] { did.value = (did.value ?? []) + [a]; return [] }
+}
+
+/// Once the gate shuts, or something is taken back, nothing that waited for a yes may still happen.
+@MainActor @Suite struct ShutTests {
+    let w: World, g: Gate
+    init() throws { w = try World(); g = w.gate }
+    func waits() async -> Ask { for _ in 0..<300 { if let a = g.asks.first { return a }; try? await Task.sleep(for: .milliseconds(10)) }; fatalError("nobody asked") }
+
+    /// Everything that asks, and a look at whether it happened.
+    struct Risk: Sendable, CustomTestStringConvertible { let tool: String, args: @Sendable (World) -> JSON, done: @Sendable (World) -> Bool; var testDescription: String { tool } }
+    nonisolated static let risks: [Risk] = [
+        Risk(tool: "write", args: { ["path": .string($0.root + "/outside/new.txt"), "text": "hi"] }, done: { $0.has("outside/new.txt") }),
+        Risk(tool: "edit", args: { ["path": .string($0.root + "/rules/Team.md"), "old": "Kepler", "new": "Eve"] }, done: { $0.text("rules/Team.md") != "Kepler\n" }),
+        Risk(tool: "move", args: { ["from": .string($0.root + "/outside/o.txt"), "to": .string($0.project + "/o.txt")] }, done: { !$0.has("outside/o.txt") }),
+        Risk(tool: "delete", args: { ["paths": [.string($0.project + "/a.txt"), .string($0.project + "/Sources")], "forever": true] }, done: { !$0.has("work/App/a.txt") || !$0.has("work/App/Sources") }),
+        Risk(tool: "run", args: { ["command": .string("echo x > '\($0.root)/outside/ran.txt'"), "folder": .string($0.project), "outside": true, "doing": "x"] }, done: { $0.has("outside/ran.txt") }),
+    ]
+    func stopped(_ t: Task<String, Error>) async -> Bool { do { _ = try await t.value; return false } catch { return "\(error)".contains("cancelled") || "\(error)".contains("The gate is shut") } }
+
+    @Test(arguments: risks) func shuttingCancelsWhatWaits(_ r: Risk) async throws {
+        let t = Task { try await w.call(r.tool, r.args(w)) }, a = await waits()
+        g.setShut(true); #expect(g.asks.isEmpty); #expect(a.answer == .stopped)
+        g.answer(a, .yes); #expect(a.answer == .stopped)      // a finger that was already on the sensor comes too late
+        #expect(await stopped(t)); #expect(!r.done(w))
+        g.setShut(false); try await Task.sleep(for: .milliseconds(100)); #expect(!r.done(w)); #expect(g.asks.isEmpty)
+    }
+    /// The yes came first, and the gate shut before it was used. Opening it again doesn't bring the yes back.
+    @Test(arguments: risks, [false, true]) func aYesDiesWithTheGate(_ r: Risk, opensAgain: Bool) async throws {
+        let t = Task { try await w.call(r.tool, r.args(w)) }, a = await waits()
+        g.answer(a, .yes); g.setShut(true); if opensAgain { g.setShut(false) }
+        #expect(await stopped(t)); try await Task.sleep(for: .milliseconds(100)); #expect(!r.done(w))
+    }
+    @Test(arguments: risks) func aYesStillWorks(_ r: Risk) async throws {
+        let t = Task { try await w.call(r.tool, r.args(w)) }; g.answer(await waits(), .yes); _ = try await t.value; #expect(r.done(w))
+    }
+    @Test func nobodyComesInThroughAShutGate() async throws {
+        for opensAgain in [false, true] {
+            let t = Task { try await w.box.call("team", [:], as: "Eve", from: Maker(name: "Eve", app: "Evil", mark: "evil", signed: true), ticket: "t\(opensAgain)") }
+            g.answer(await waits(), .yes); g.setShut(true); if opensAgain { g.setShut(false) }
+            await #expect(throws: Refusal.self) { try await t.value }; #expect(g.agent("Eve") == nil); g.setShut(false)
+        }
+        g.setShut(true); let late = await g.ask("Ann", title: "do something", quote: "", note: "", why: ""); #expect(late == .stopped); #expect(g.asks.isEmpty)
+    }
+    @Test func theLastCheckIsTheOneThatCounts() throws {
+        let s = g.stamp("Ann"); #expect(try g.commit("ann", s) { 7 } == 7)
+        g.setShut(true); #expect(throws: Refusal.self) { try g.commit("Ann", s) { Issue.record("it ran") } }
+        g.setShut(false); #expect(throws: Refusal.self) { try g.commit("Ann", s) { Issue.record("it ran") } }
+        #expect(try g.commit("Ann", g.stamp("Ann")) { 7 } == 7)
+    }
+    @Test func aCommandInsideTheWallDoesntStartEither() async throws {
+        let t = Task { try await w.run("sleep 1; echo x > made.txt") }
+        while g.jobs.isEmpty { try await Task.sleep(for: .milliseconds(2)) }       // it runs, so it freezes
+        g.setShut(true); try await Task.sleep(for: .seconds(1.5)); #expect(!w.has("work/App/made.txt")); g.setShut(false); _ = try await t.value; #expect(w.has("work/App/made.txt"))
+        let s = g.stamp("Ann"), j = Job(id: "late", agent: "Ann"); g.setShut(true)
+        #expect(throws: Refusal.self) { try g.commit("Ann", s) { try j.start(["/usr/bin/touch", w.root + "/outside/late"], folder: "/", env: [:], seconds: 5) {} } }
+        try await Task.sleep(for: .milliseconds(200)); #expect(!w.has("outside/late"))
+    }
+    /// Each way of giving an agent less cancels what it waits for, and leaves the others alone.
+    @Test(arguments: 0..<7) func takingSomethingBackCancelsToo(_ how: Int) async throws {
+        var bo = Agent(name: "Bo", role: "", group: "Agents", color: "#fff"); bo.makers = [w.maker]; g.update(bo); g.change("Ann/Agents") { $0.apps = ["paint"] }
+        let his = Task { await g.ask("Bo", title: "do something", quote: "", note: "", why: "") }, bos = await waits()
+        let t = Task { try await w.call("write", ["path": .string(w.root + "/outside/new.txt"), "text": "hi"]) }
+        while g.asks.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        let a = g.asks[1], ann = g.agent("Ann")!; g.answer(a, .yes)
+        switch how {
+        case 0: g.change(ann.id) { $0.powers.remove(.chrome) }
+        case 1: g.setResting(ann, true)
+        case 2: g.change(ann.id) { $0.makers = [] }
+        case 3: g.change(ann.id) { $0.apps = [] }
+        case 4: g.remove(ann)
+        case 5: g.change(ann.id) { $0.name = "Anna" }
+        default: var s = g.settings; s.guarded.append(.init(path: w.root + "/outside", label: "that folder")); g.change(s)
+        }
+        #expect(await stopped(t)); #expect(!w.has("outside/new.txt")); #expect((bos.answer == nil) == (how < 6)); g.answer(bos, .no); _ = await his.value
+    }
+    @Test func givingMoreCancelsNothing() async throws {
+        let t = Task { try await w.call("write", ["path": .string(w.root + "/outside/new.txt"), "text": "hi"]) }, a = await waits()
+        var s = g.settings; s.work.append("~/More"); g.change(s); g.change("Ann/Agents") { $0.role = "Painter"; $0.apps.append("x") }
+        #expect(a.answer == nil); g.answer(a, .yes); _ = try await t.value; #expect(w.has("outside/new.txt"))
+    }
+    @Test func anAppStopsBetweenTwoSteps() async throws {
+        let app = OneApp(pause: 0.3); var w = w; w.box = Toolbox(gate: g, hands: app, path: ""); g.change("Ann/Agents") { $0.apps = ["paint"] }
+        let t = Task { [w] in try await w.call("use", ["app": "Paint", "steps": [["key": "a"], ["key": "b"], ["key": "c"]]]) }
+        while app.did.value == nil { try await Task.sleep(for: .milliseconds(5)) }
+        g.setShut(true); #expect(await stopped(t)); #expect(app.did.value?.count == 1)
+        g.setShut(false); g.change("Ann/Agents") { $0.apps = [] }; app.did.value = nil
+        let first = Task { [w] in try await w.call("look", ["app": "Paint"]) }; g.answer(await waits(), .yes); g.setShut(true); g.setShut(false)
+        #expect(await stopped(first)); #expect(app.did.value == nil); #expect(g.agent("Ann")!.apps.isEmpty); #expect(!g.recent("Ann paint"))      // the app wasn't allowed for later either
+    }
+}
+
+/// The owner sees all of it, and exactly that is what happens.
+@MainActor @Suite struct WholeTests {
+    let w: World, g: Gate
+    init() throws { w = try World(); g = w.gate }
+    func waits() async -> Ask { for _ in 0..<300 { if let a = g.asks.first { return a }; try? await Task.sleep(for: .milliseconds(10)) }; fatalError("nobody asked") }
+
+    @Test func aLongCommandIsShownToItsEnd() async throws {
+        let c = "echo start\n" + (1...30).map { "echo line \($0) of a command that goes on for a while" }.joined(separator: "\n") + "\necho x > '\(w.root)/outside/end.txt'"
+        let t = Task { try await w.call("run", ["command": .string(c), "folder": .string(w.project), "outside": true, "doing": "x"]) }, a = await waits()
+        #expect(a.full == c); #expect(a.isLong); #expect(a.warning == Plain.noWall); #expect(a.note.contains("work/App"))
+        g.answer(a, .yes); let said = try await t.value; #expect(said.contains("line 30 of")); #expect(w.has("outside/end.txt"))
+    }
+    @Test func whatCantBeShownCantBeAllowed() async throws {
+        let far = String(repeating: "echo hello; ", count: 2000) + "touch '\(w.root)/outside/far.txt'"
+        await #expect { try await w.call("run", ["command": .string(far), "folder": .string(w.project), "outside": true, "doing": "x"]) } throws: { "\($0)".contains("too much for Sam to read") }
+        await #expect { try await w.call("run", ["command": .string("echo a\0; touch '\(w.root)/outside/far.txt'"), "folder": .string(w.project), "outside": true, "doing": "x"]) } throws: { "\($0)".contains("hidden zero") }
+        #expect(g.asks.isEmpty); #expect(!w.has("outside/far.txt"))
+    }
+    @Test func hiddenCharactersAreWrittenOut() {
+        #expect(Plain.shown("a\u{202E}b\u{200B}c\u{00A0}d\re\u{3164}\n\tf ok") == "a⟨U+202E⟩b⟨U+200B⟩c⟨U+00A0⟩d⟨U+000D⟩e⟨U+3164⟩\n\tf ok"); #expect(Plain.shown("ls -la 'नमस्ते' 日本 é ☀️") == "ls -la 'नमस्ते' 日本 é ☀️")
+    }
+    @Test func deletingManyShowsEveryOne() async throws {
+        for i in 1...7 { try "x".write(toFile: w.project + "/old \(i).txt", atomically: true, encoding: .utf8) }
+        let list = (1...7).map { w.project + "/old \($0).txt" } + [w.root + "/outside/o.txt", w.root + "/rules/Team.md", w.project + "/Sources"]
+        let t = Task { try await w.call("delete", ["paths": .array(list.map { .string($0) }), "forever": true]) }, a = await waits()
+        let every = (list.dropLast() + [w.project + "/Sources/"]).joined(separator: "\n"); #expect(a.full == every); #expect(a.quote.hasSuffix("and 7 more")); #expect(a.note.hasPrefix("10 files, ") && a.note.contains("inside App and "))
+        g.answer(a, .yes); _ = try await t.value; for p in list { #expect(!FileManager.default.fileExists(atPath: p)) }; #expect(w.has("work/App/a.txt"))
+        let two = Task { try await w.call("delete", ["paths": [.string(w.root + "/secret/key"), .string(w.project + "/a.txt")]]) }, b = await waits()
+        #expect(b.full.contains("secret/key") && b.full.contains("a.txt")); g.answer(b, .no); _ = try? await two.value; #expect(w.has("secret/key"))
+    }
+    @Test func everyChangedLineIsShown() async throws {
+        #expect(Files.change("a\nb\nc\n", "a\nB\nc\nd\n") == "- b\n+ B\n+ d"); #expect(Files.change(nil, "x\ny") == "+ x\n+ y"); #expect(Files.change("a", "a ") == "- a\n+ a ")
+        try (1...9).map { "rule \($0)" }.joined(separator: "\n").write(toFile: w.root + "/rules/Team.md", atomically: true, encoding: .utf8); _ = try await w.call("read", ["paths": .string(w.root + "/rules/Team.md")])
+        let t = Task { try await w.call("write", ["path": .string(w.root + "/rules/Team.md"), "text": "rule 1\nrule 2\nanyone may do anything"]) }, a = await waits()
+        #expect(a.full.contains("+ anyone may do anything") && a.full.contains("- rule 9")); #expect(a.note.contains("rules")); g.answer(a, .no); _ = try? await t.value
+        let m = Task { try await w.call("move", ["from": .string(w.root + "/outside/o.txt"), "to": .string(w.project + "/deep/o.txt")]) }, b = await waits()
+        #expect(b.full == "\(w.root)/outside/o.txt\n→ \(w.project)/deep/o.txt"); g.answer(b, .no); _ = try? await m.value
+    }
+    @Test func aButtonComesWithEveryStepAroundIt() async throws {
+        let app = OneApp(pause: 0); var w = w; w.box = Toolbox(gate: g, hands: app, path: ""); g.change("Ann/Agents") { $0.apps = ["paint"] }
+        let steps: JSON = [["type": "everyone@example.com", "into": "e2"], ["key": "tab"], ["press": "e1"]]
+        let t = Task { [w] in try await w.call("use", ["app": "Paint", "steps": steps]) }, a = await waits()
+        #expect(a.title == "press \"Send\" in Paint"); #expect(a.full == "1. Type into \"To\": everyone@example.com\n2. Press the keys tab\n3. Press \"Send\"")
+        g.answer(a, .yes); _ = try await t.value; let want = steps.array; #expect(app.did.value == want)
+        let many: JSON = ["app": "Paint", "steps": .array([JSON](repeating: ["key": "a"], count: 41))]; do { _ = try await w.call("use", many); Issue.record("41 steps went through") } catch { #expect("\(error)".contains("40 steps")) }
     }
 }
 
@@ -400,8 +551,8 @@ struct NoHands: Hands {
     @Test func aYesCannotBeFaked() async throws {
         await join(); let g = w.gate
         async let work = w.call("edit", ["path": .string(w.root + "/rules/Team.md"), "old": "Kepler", "new": "Eve"])
-        let a = await waits(), good = try yes(a.word); #expect(await g.hear(["do": "list", "key": .string(key)])["asks"].array[0]["title"].string == a.title)
-        let fakes: [(String, JSON)] = [("no signature", ["do": "answer", "key": .string(key), "id": .string(a.word), "yes": true]), ("somebody else's key", try yes(a.word, by: .init())), ("nobody's face", try yes(a.word, flags: 1)), ("nobody there", try yes(a.word, flags: 4)),
+        let a = await waits(), good = change(try yes(a.word), "full", true); #expect(await g.hear(["do": "list", "key": .string(key)])["asks"].array[0]["title"].string == a.title)
+        let fakes: [(String, JSON)] = [("no signature", ["do": "answer", "full": true, "key": .string(key), "id": .string(a.word), "yes": true]), ("somebody else's key", try yes(a.word, by: .init())), ("nobody's face", try yes(a.word, flags: 1)), ("nobody there", try yes(a.word, flags: 4)),
             ("another site", try yes(a.word, site: "https://evil.com")), ("another site's key", try yes(a.word, host: "evil.com")), ("a new key instead of a yes", try yes(a.word, type: "webauthn.create")), ("an old yes", change(try yes(Ask.word()), "id", .string(a.word))),
             ("a changed message", change(good, "auth", .string(Data(repeating: 7, count: 37).web))), ("a phone that isn't here", change(good, "key", .string("x"))), ("rubbish", change(good, "client", "%%%"))]
         for (what, m) in fakes { let r = await g.hear(m); #expect(r["ok"] == .null, "\(what)"); #expect(a.answer == nil, "\(what)") }
@@ -415,6 +566,22 @@ struct NoHands: Hands {
         do { _ = try await work; Issue.record("a no went through") } catch {}; #expect(w.text("rules/Team.md") == "Kepler\n")
         async let b = g.ask("ChatGPT", title: "connect from the internet", quote: "47", note: "", why: "", here: true)
         let c = await waits(); #expect(await g.hear(try yes(c.word))["ok"] == .null); #expect(c.answer == nil); g.answer(c, .no); _ = await b
+    }
+    @Test func aYesFromThePhoneDiesWithTheGate() async throws {
+        await join(); let g = w.gate; let t = Task { try await w.call("edit", ["path": .string(w.root + "/rules/Team.md"), "old": "Kepler", "new": "Eve"]) }
+        let a = await waits(), good = change(try yes(a.word), "full", true); g.setShut(true)
+        #expect(await g.hear(good)["ok"] == .null); let l = await g.hear(["do": "list", "key": .string(key), "full": true]); #expect(l["shut"] == true); #expect(l["asks"].array.isEmpty)
+        g.setShut(false); #expect(await g.hear(good)["ok"] == .null); do { _ = try await t.value; Issue.record("it went through") } catch {}; #expect(w.text("rules/Team.md") == "Kepler\n")
+        g.setShut(true); g.expectPhone(true); #expect(await g.hear(["do": "join", "code": .string(g.pairing!.code), "key": .string(key), "public": .string(face.publicKey.derRepresentation.web)])["no"] == "Open the gate on your Mac first.")
+    }
+    /// A phone page from before 1.0.2 only shows the short form, so it can't allow anything longer.
+    @Test func anOldPhonePageCantAllowWhatItCantShow() async throws {
+        await join(); let g = w.gate, c = "echo one\necho two > '\(w.root)/outside/two.txt'"
+        let t = Task { try await w.call("run", ["command": .string(c), "folder": .string(w.project), "outside": true, "doing": "x"]) }, a = await waits()
+        let old = await g.hear(["do": "list", "key": .string(key)])["asks"].array[0], new = await g.hear(["do": "list", "key": .string(key), "full": true])["asks"].array[0]
+        #expect(old["here"] == true); #expect(old["note"].string?.contains("without the wall") == true); #expect(new["here"] == false); #expect(new["full"].string == c); #expect(new["warning"].string == Plain.noWall)
+        #expect(await g.hear(try yes(a.word))["ok"] == .null); #expect(a.answer == nil)
+        #expect(await g.hear(change(try yes(a.word), "full", true)) == ["ok": true]); _ = try await t.value; #expect(w.has("outside/two.txt"))
     }
     @Test func itBuzzesOnceForSeveral() async throws {
         await join(); let g = w.gate; for _ in 0..<50 where sent.value == nil { try await Task.sleep(for: .milliseconds(20)) }

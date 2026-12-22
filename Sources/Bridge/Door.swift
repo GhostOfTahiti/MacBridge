@@ -38,6 +38,7 @@ public final class Door: Sendable {
         let ticket: String, task: Task<[Content], Error>
         if tool == "wait" {
             ticket = a["ticket"].string ?? ""
+            if a["stop"].bool != true, await gate.shut { return ([.text("The gate is shut. \(await gate.settings.owner) stopped all agents. Ask for this ticket again when it's open.")], true) }
             guard let t = await gate.held(mine + ticket) else { return ([.text("There's no open ticket called \(ticket).")], true) }
             if a["stop"].bool == true { await gate.jobs[ticket]?.stop("You stopped it.") }
             task = t

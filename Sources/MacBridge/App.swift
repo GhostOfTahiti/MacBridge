@@ -42,7 +42,7 @@ import SwiftUI
             d.addObserver(forName: .init(name), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.locked = on; self?.presence() } }
         }
         NSApp.mainMenu = Self.menuBar()
-        if let demo { Demo.play(demo, gate, desk); open(); if demo == "ask" { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.window?.orderOut(nil); self.gate.asks.first.map(self.show) } }; if demo == "menu" { window?.orderOut(nil); toggleMenu() }; if let picture { Task { await photograph(to: picture) } } }
+        if let demo { Demo.play(demo, gate, desk); open(); if demo == "ask" || demo == "long" { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.window?.orderOut(nil); self.gate.asks.first.map(self.show) } }; if demo == "menu" { window?.orderOut(nil); toggleMenu() }; if let picture { Task { await photograph(to: picture) } } }
         // Opening the app shows its window, unless a helper, an update or the login opened it.
         else if gate.team.isEmpty || !(CommandLine.arguments.contains("quiet") || atLogin) { open() }
     }
@@ -120,13 +120,14 @@ import SwiftUI
 
     private func show(_ a: Ask) {
         drawIcon()
-        if gate.away || demo.map({ $0 != "ask" }) == true { return }
+        if gate.away || demo.map({ $0 != "ask" && $0 != "long" }) == true { return }
         NSSound(named: "Glass")?.play()
         if let window, window.isKeyWindow { desk.page = .gate; return }
         guard popup == nil else { return }
         popupAsk = a; desk.popupOpen = true; desk.stopListening()
-        let p = Panel(AskPanel(ask: a).environment(gate).environment(desk), size: NSSize(width: 620, height: 350), corner: 22)
-        if let s = NSScreen.main?.visibleFrame { p.setFrameOrigin(NSPoint(x: s.midX - 310, y: s.maxY - 350 - 90)) }
+        let tall = 350 + Whole.extra(a)
+        let p = Panel(AskPanel(ask: a).environment(gate).environment(desk), size: NSSize(width: 620, height: tall), corner: 22)
+        if let s = NSScreen.main?.visibleFrame { p.setFrameOrigin(NSPoint(x: s.midX - 310, y: s.maxY - tall - 90)) }
         p.onKey = { [weak self] in self?.desk.active = $0 }
         p.passesKeysOn = true; p.orderFrontRegardless(); popup = p; desk.active = false
         // macOS only reads a finger for the window that has the keyboard. So the pop-up takes it at a quiet moment,

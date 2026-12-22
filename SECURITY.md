@@ -5,7 +5,8 @@ Agents work freely in the folders you choose. Only risky things ask first: sendi
 - **The wall.** Commands run in Apple's own sandbox. They can't change files outside their project, open your private files or control apps, and they only get the internet when they ask for it.
 - **Known agents.** MacBridge knows an agent's app by the maker's digital signature, and every new agent needs your finger.
 - **Nothing is lost.** Before a command changes files, MacBridge takes an instant copy of the project. Whatever gets deleted or replaced goes to your trash folder.
-- **Honest requests.** The facts in a request come from MacBridge, never from the agent. If something can't be read or checked, the gate stays shut.
+- **Honest requests.** The facts in a request come from MacBridge, never from the agent, and you see all of it: the whole command, every file, every changed line. If something can't be read or checked, the gate stays shut.
+- **Shut means shut.** Shutting the gate stops every agent and cancels whatever waited for a yes.
 
 ## What it can't do
 

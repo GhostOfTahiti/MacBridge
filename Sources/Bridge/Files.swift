@@ -49,15 +49,29 @@ enum Files {
         return CGImageDestinationFinalize(to) ? d as Data : nil
     }
 
-    /// Writes beside the old file, then swaps. The file is never half written, and its permissions stay.
-    static func write(_ text: String, to path: String, places: Places) throws {
+    /// Writes a new version beside the old file. `swap` then puts it in place, so the file is never half written and its permissions stay.
+    static func draft(_ text: String, for path: String, places: Places) throws -> String {
         try Keep.makeFolder(for: path)
         let folder = (path as NSString).deletingLastPathComponent
         guard places.full(folder) == folder else { throw Refusal("That folder moved while I was writing. Try again.") }
         let temp = folder + "/.\(UUID().uuidString).tmp"
         let mode = (try? FileManager.default.attributesOfItem(atPath: path)[.posixPermissions]) ?? 0o644
         guard FileManager.default.createFile(atPath: temp, contents: Data(text.utf8), attributes: [.posixPermissions: mode]) else { throw Refusal("Couldn't write in that folder.") }
-        if rename(temp, path) != 0 { unlink(temp); throw Refusal("Couldn't replace the file: \(String(cString: strerror(errno))).") }
+        return temp
+    }
+    static func swap(_ temp: String, _ path: String) throws {
+        if rename(temp, path) != 0 { throw Refusal("Couldn't replace the file: \(String(cString: strerror(errno))).") }
+    }
+
+    /// Every line that goes and every line that comes, in order.
+    static func change(_ old: String?, _ new: String) -> String {
+        let was = old.map { $0.components(separatedBy: "\n") } ?? [], now = new.components(separatedBy: "\n"), d = now.difference(from: was)
+        var gone = Set<Int>(), added = Set<Int>(), out: [String] = [], i = 0, j = 0
+        for c in d { switch c { case .remove(let at, _, _): gone.insert(at); case .insert(let at, _, _): added.insert(at) } }
+        while i < was.count || j < now.count {
+            if i < was.count, gone.contains(i) { out.append("- " + was[i]); i += 1 } else if j < now.count, added.contains(j) { out.append("+ " + now[j]); j += 1 } else { i += 1; j += 1 }
+        }
+        return out.joined(separator: "\n")
     }
 
     /// "48 files, 96 MB", for the owner to judge a delete. It stops counting at 50,000, so a huge folder can't hold things up.

@@ -41,6 +41,9 @@ public enum JSON: Codable, Sendable, Equatable, ExpressibleByStringLiteral, Expr
     /// A list of strings, or one string on its own.
     public var strings: [String] { if let s = string { [s] } else { array.compactMap(\.string) } }
 
+    /// A zero inside a text ends it early for macOS, so what runs would be shorter than what was read.
+    var hasZero: Bool { switch self { case .string(let v): v.utf8.contains(0); case .array(let v): v.contains(where: \.hasZero); case .object(let v): v.values.contains(where: \.hasZero); default: false } }
+
     public static func parse(_ data: Data) -> JSON? { try? JSONDecoder().decode(JSON.self, from: data) }
     public var line: Data {
         let e = JSONEncoder(); e.outputFormatting = [.withoutEscapingSlashes, .sortedKeys]

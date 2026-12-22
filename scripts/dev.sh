@@ -4,7 +4,7 @@
 #   build · test · install · quit · demo <page> · picture <page> · knock <name> <tool> (asks the installed app, like any agent)
 here="${0:A:h:h}"; [[ -f "$here/.local.env" ]] && source "$here/.local.env"; export MACBRIDGE_BUILD="${MACBRIDGE_BUILD:-$here/.build}"
 out="$MACBRIDGE_BUILD"; app="$out/MacBridge.app"; mkdir -p "$out/pictures"; cd "$here"
-pages=(fresh fresh-team fresh-setup gate picked asking shut ask menu team history setup)
+pages=(fresh fresh-team fresh-setup gate picked asking reading shut ask long menu team history waiting setup)
 close() { pkill -f "$app/Contents/MacOS/MacBridge demo" ; sleep 0.3 }
 show() { open -n -g -a "$app" --args demo "$@" }
 # Only one of these at a time.
