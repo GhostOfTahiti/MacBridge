@@ -139,6 +139,51 @@ struct NoHands: Hands {
         let said = try await w.run("echo gone > a.txt; mv Sources/b.txt c.txt")
         #expect(w.trash == ["a.txt: one\ntwo"]); #expect(said.contains("1 added, 1 changed, 0 deleted"))
     }
+    // MacBridge stops in the middle of a command: a restart, an update, a crash.
+    private func cutOff(_ w: World, _ group: pid_t = 0) throws -> Before {
+        let b = try Before(root: w.project, store: w.root + "/support/Before", agent: "Ann", topic: "App"); b.runs(group); return b
+    }
+    private func left(_ w: World) -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: w.root + "/support/Before")) ?? []).sorted() }
+    private func empty(_ w: World) async -> Bool { for _ in 0..<300 { if left(w).isEmpty { return true }; try? await Task.sleep(for: .milliseconds(50)) }; return false }
+
+    @Test func aCutOffCommandLosesNothingAndLeavesNothing() async throws {
+        let w = try await World(); _ = try cutOff(w)
+        try FileManager.default.removeItem(atPath: w.project + "/a.txt"); try "new\n".write(toFile: w.project + "/Sources/b.txt", atomically: false, encoding: .utf8); try "mine\n".write(toFile: w.project + "/c.txt", atomically: true, encoding: .utf8)
+        await w.box.tidy()
+        #expect(await empty(w)); #expect(w.trash == ["a.txt: one\ntwo", "b.txt: bee"])
+        #expect(!w.has("work/App/a.txt")); #expect(w.text("work/App/Sources/b.txt") == "new\n"); #expect(w.text("work/App/c.txt") == "mine\n")
+        #expect(FileManager.default.enumerator(atPath: w.root + "/trash/Ann")?.allObjects.count ?? 0 > 0)
+    }
+    @Test func anUntouchedCopyJustGoes() async throws {
+        let w = try await World(), store = w.root + "/support/Before"; _ = try cutOff(w)
+        for n in ["1.new", "2.done"] { try FileManager.default.createDirectory(atPath: store + "/" + n, withIntermediateDirectories: true); try "old\n".write(toFile: store + "/\(n)/x.txt", atomically: true, encoding: .utf8) }
+        await w.box.tidy()
+        #expect(await empty(w)); #expect(w.trash.isEmpty); #expect(w.text("work/App/a.txt") == "one\ntwo\n")
+    }
+    @Test func aCopyFromAnOlderVersionGoesToTheTrash() async throws {
+        let w = try await World(), old = w.root + "/support/Before/9FA33652"
+        try FileManager.default.createDirectory(atPath: old, withIntermediateDirectories: true); try "only here\n".write(toFile: old + "/x.txt", atomically: true, encoding: .utf8)
+        await w.box.tidy()
+        #expect(await empty(w)); #expect(w.trash == ["x.txt: only here"])
+    }
+    @Test func aCommandThatOutlivesMacBridgeIsWaitedFor() async throws {
+        let w = try await World(), job = Job(id: "t", agent: "Ann")
+        try job.start(["/bin/zsh", "-c", "sleep 2; rm a.txt"], folder: w.project, env: [:], seconds: 20) {}
+        _ = try cutOff(w, job.group); await w.box.tidy()
+        try await Task.sleep(for: .seconds(1)); #expect(left(w).count == 1); #expect(w.has("work/App/a.txt"))
+        #expect(await empty(w)); #expect(w.trash == ["a.txt: one\ntwo"])
+    }
+    @Test func anotherProgramWithTheSameNumberIsntWaitedFor() async throws {
+        let w = try await World(), job = Job(id: "t", agent: "Ann")
+        try job.start(["/bin/sleep", "60"], folder: w.project, env: [:], seconds: 60) {}
+        let copy = try cutOff(w, job.group).copy; var n = try #require(Before.Note(on: copy)); n.born -= 1; n.write(on: copy)
+        await w.box.tidy(); #expect(await empty(w)); job.stop("done")
+    }
+    @Test func tidyingLeavesNewCommandsAlone() async throws {
+        let w = try await World(); _ = try cutOff(w)
+        await w.box.tidy(); let said = try await w.run("sleep 1; echo gone > a.txt")
+        #expect(said.contains("1 changed")); #expect(w.trash.contains("a.txt: one\ntwo")); #expect(await empty(w))
+    }
     @Test func withoutChangesNothingChanges() async throws {
         let w = try await World()
         let said = try await w.run("echo x > a.txt; cat a.txt", changes: false)

@@ -52,18 +52,44 @@ final class Before: @unchecked Sendable {
         var total: Int { added + changed + removed } }
 
     let root: String, copy: String
-    private let start: timespec
     private let inodes: [String: UInt64]
+    private let note: Note
 
-    init(root: String, store: String) throws {
-        self.root = root
+    /// What a copy belongs to. It's written on the copy itself, so its work can be finished even after MacBridge stopped in the middle of a command.
+    struct Note: Codable {
+        var root: String, agent: String, topic: String, second = 0, nano = 0, group: pid_t = 0, born = 0
+        private static let mark = "com.inakhiya.macbridge.before"
+        init(root: String, agent: String, topic: String) { self.root = root; self.agent = agent; self.topic = topic }
+        init?(on copy: String) {
+            var d = Data(count: 65_536)
+            let n = d.withUnsafeMutableBytes { getxattr(copy, Note.mark, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW) }
+            guard n > 0, let me = try? JSONDecoder().decode(Note.self, from: d.prefix(n)) else { return nil }
+            self = me
+        }
+        func write(on copy: String) {
+            guard let d = try? JSONEncoder().encode(self) else { return }
+            _ = d.withUnsafeBytes { setxattr(copy, Note.mark, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW) }
+        }
+    }
+
+    init(root: String, store: String, agent: String, topic: String) throws {
+        self.root = root; var note = Note(root: root, agent: agent, topic: topic)
         copy = store + "/" + UUID().uuidString
         try FileManager.default.createDirectory(atPath: store, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         var list: [String: UInt64] = [:]
         Before.walk(root) { list[$0] = $1.st_ino }
         inodes = list
-        try Before.cloneTree(root, copy, depth: 0)
-        var now = timespec(); clock_gettime(CLOCK_REALTIME, &now); start = now
+        let half = copy + ".new"          // a copy only loses this ending when it's whole
+        do { try Before.cloneTree(root, half, depth: 0) } catch { try? FileManager.default.removeItem(atPath: half); throw error }
+        var now = timespec(); clock_gettime(CLOCK_REALTIME, &now); note.second = now.tv_sec; note.nano = now.tv_nsec
+        note.write(on: half); rename(half, copy); self.note = note
+    }
+    /// The command has started, in this process group.
+    func runs(_ group: pid_t) { var n = note; n.group = group; n.born = Before.born(group); n.write(on: copy) }
+    /// When a process started, or 0 when it's gone.
+    static func born(_ id: pid_t) -> Int {
+        var i = proc_bsdinfo()
+        return proc_pidinfo(id, PROC_PIDTBSDINFO, 0, &i, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0 ? Int(i.pbi_start_tvsec) : 0
     }
 
     /// Folders that a tool fills again by itself, such as downloaded packages. They aren't copied.
@@ -111,7 +137,23 @@ final class Before: @unchecked Sendable {
     }
 
     /// Compares now with before, and moves everything that would be lost to the trash.
-    func settle(_ keep: Keep, topic: String) -> Changes {
+    func settle(_ keep: Keep, topic: String) -> Changes { Before.settle(copy, note, inodes, keep, topic) }
+
+    /// Finishes a copy that stayed behind because MacBridge stopped in the middle of a command. What the command replaced or deleted still goes to the trash.
+    static func finish(_ copy: String, trash: String) {
+        if copy.hasSuffix(".new") || copy.hasSuffix(".done") { try? FileManager.default.removeItem(atPath: copy); return }   // never used, or already settled
+        guard let note = Note(on: copy) else { _ = try? Keep(trash: trash, agent: "MacBridge").remove(copy, topic: "Left over"); return }   // from 1.0.4 or older: it doesn't say whose it is
+        let now = born(note.group)                       // after a restart of the Mac, the number can belong to something else
+        if note.group > 1, kill(-note.group, 0) == 0, now == 0 || now == note.born {   // the command outlived MacBridge and still works
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) { finish(copy, trash: trash) }; return
+        }
+        var files: [String: UInt64] = [:]
+        walk(copy) { rel, _ in files[rel] = 0 }          // 0 is nobody's number, so a moved file is kept once more rather than lost
+        _ = settle(copy, note, files, Keep(trash: trash, agent: note.agent), note.topic)
+    }
+
+    private static func settle(_ copy: String, _ note: Note, _ inodes: [String: UInt64], _ keep: Keep, _ topic: String) -> Changes {
+        let root = note.root
         var out = Changes(), now: [String: stat] = [:], present = Set<UInt64>()
         Before.walk(root) { now[$0] = $1; present.insert($1.st_ino) }
         var lost: [String] = []
@@ -120,7 +162,7 @@ final class Before: @unchecked Sendable {
                 if !present.contains(inode) { out.removed += 1; out.names.append(rel); lost.append(rel) }   // moved files are still here
                 continue
             }
-            let touched = (s.st_ctimespec.tv_sec, s.st_ctimespec.tv_nsec) >= (start.tv_sec, start.tv_nsec)
+            let touched = (s.st_ctimespec.tv_sec, s.st_ctimespec.tv_nsec) >= (note.second, note.nano)
             if touched, !FileManager.default.contentsEqual(atPath: root + "/" + rel, andPath: copy + "/" + rel) {
                 out.changed += 1; out.names.append(rel); lost.append(rel)
             }
@@ -137,7 +179,7 @@ final class Before: @unchecked Sendable {
             out.kept = shelf
         }
         out.names.sort()
-        let old = copy
+        let old = copy + ".done"; rename(copy, old)
         DispatchQueue.global(qos: .utility).async { try? FileManager.default.removeItem(atPath: old) }
         return out
     }

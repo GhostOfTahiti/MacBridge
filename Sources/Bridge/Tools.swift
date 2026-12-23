@@ -17,6 +17,13 @@ public struct Toolbox: Sendable {
     let gate: Gate, hands: (any Hands)?, path: String
     public init(gate: Gate, hands: (any Hands)?, path: String) { self.gate = gate; self.hands = hands; self.path = path }
 
+    /// For the start of MacBridge: finishes what a stop in the middle of a command left behind.
+    @MainActor public func tidy() {
+        let store = gate.folder + "/Before", trash = gate.places(for: "MacBridge").trash
+        let left = ((try? FileManager.default.contentsOfDirectory(atPath: store)) ?? []).filter { !$0.hasPrefix(".") }   // listed now, so a new command's copy is never among them
+        DispatchQueue.global(qos: .utility).async { left.forEach { Before.finish(store + "/" + $0, trash: trash) } }
+    }
+
     // MARK: What agents are told
 
     static func guide(_ owner: String, _ agent: String?, _ p: Places) -> String {
@@ -264,7 +271,7 @@ public struct Toolbox: Sendable {
         let realTemp = c.places.full(temp), cache = c.places.home + "/Library/Caches/MacBridge/\(c.name)"
         try FileManager.default.createDirectory(atPath: cache, withIntermediateDirectories: true)
         let writable = [realTemp, cache] + (root.map { [$0] } ?? [])
-        let before = try root.map { try Before(root: $0, store: gate.folder + "/Before") }
+        let before = try root.map { try Before(root: $0, store: gate.folder + "/Before", agent: c.name, topic: place) }
         var env = ["HOME": c.places.home, "USER": NSUserName(), "LOGNAME": NSUserName(), "SHELL": "/bin/zsh", "LANG": "en_US.UTF-8", "TERM": "dumb", "PATH": path, "TMPDIR": realTemp + "/", "TMPPREFIX": realTemp + "/zsh",
                    "MACBRIDGE_AGENT": c.name, "CI": "1"]
         if !outside {
@@ -278,7 +285,7 @@ public struct Toolbox: Sendable {
             try? FileManager.default.removeItem(atPath: temp)
         }
         // It starts in the same moment as the last check, and the gate knows it from then on, so shutting stops it.
-        do { try await c.commit { try job.start(args, folder: folder, env: vars, seconds: seconds, after: after); gate.started(job) } } catch { after(); throw error }
+        do { try await c.commit { try job.start(args, folder: folder, env: vars, seconds: seconds, after: after); before?.runs(job.group); gate.started(job) } } catch { after(); throw error }
         await job.wait(7300)
         await gate.ended(job)
 

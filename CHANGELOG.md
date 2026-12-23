@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.5, 23-12-2026
+- **No copies left behind.** Before a command changes a project, MacBridge makes a quick copy of it and removes it afterwards. If MacBridge stopped in the middle, that copy used to stay on your Mac for good. Now it's cleared the next time MacBridge opens.
+- What such a command replaced or deleted still goes to the trash folder. Copies that 1.0.4 or older left behind go there too, under "MacBridge", so you can look before you delete them.
+- Nothing looks different.
+
 ## 1.0.4, 22-12-2026
 - **The design is back to 1.0.0, everywhere.** The small Touch ID card, the request in the window, History, the phone page and the window buttons look exactly as they did. Everything technical since then stays: shut means shut, Touch ID and Face ID work right away, and every action checks once more before it happens.
 - You can still read all of a long request. Rest the pointer on its text, or tap it on the phone.

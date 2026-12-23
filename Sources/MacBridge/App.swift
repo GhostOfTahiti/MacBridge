@@ -22,11 +22,13 @@ import SwiftUI
         gate = demo.map(Demo.gate) ?? Gate()
         desk = Desk(gate); desk.listens = demo == nil; desk.touch = { [weak self] why in await self?.finger(why) ?? false }
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
-        door = Door(gate: gate, tools: Toolbox(gate: gate, hands: MacHands(), path: Self.path()), version: version)
+        let tools = Toolbox(gate: gate, hands: MacHands(), path: Self.path())
+        door = Door(gate: gate, tools: tools, version: version)
         gate.onAsk = { [weak self] in self?.show($0) }
         gate.lastTouch = { .now.addingTimeInterval(-Self.quiet) }
         gate.onDeed = { [weak self] in self?.desk.stage.pass($0.agent) }
         if demo == nil {
+            tools.tidy()
             do { try door.open() } catch { desk.say("\(error)") }
             let outside = Outside(door: door)
             gate.onOutside = { moved in Task { if moved { await outside.again() } else { await outside.sync() } } }

@@ -109,6 +109,8 @@ final class Job: @unchecked Sendable {
     }
     private func poke() { let w = lock.withLock { defer { waiters = [] }; return waiters }; w.forEach { $0.resume() } }
 
+    /// The process group of the command, or 0 when it isn't running.
+    var group: pid_t { lock.withLock { pid } }
     /// Freezes or wakes the command and everything it started, for when the gate shuts and opens.
     func freeze(_ on: Bool) { let p = lock.withLock { pid }; if p > 0, state == .running { kill(-p, on ? SIGSTOP : SIGCONT) } }
     func stop(_ why: String) {
