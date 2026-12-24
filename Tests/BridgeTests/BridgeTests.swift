@@ -474,6 +474,10 @@ struct OneApp: Hands {
             } }
         }
         func call(_ t: String, _ a: JSON) async -> (String, Bool) { let r = await ask("tools/call", ["name": .string(t), "arguments": a])["result"]; return (r["content"].array.compactMap { $0["text"].string }.joined(), r["isError"].bool ?? true) }
+        /// Follows its tickets until there's a real answer, as an AI app does. How long that takes depends on the Mac.
+        func finish(_ t: String, _ a: JSON) async -> (String, Bool) {
+            var r = await call(t, a); while let k = r.0.firstMatch(of: /Ticket (t\d+)/)?.1 { r = await call("wait", ["ticket": .string(String(k))]) }; return r
+        }
     }
     @Test func anAppKnocksAsksAndPicksUpALateAnswer() async throws {
         let w = try await World(); try Door(gate: w.gate, tools: w.box, version: "1", patience: 0.05).open()
@@ -485,10 +489,10 @@ struct OneApp: Hands {
         let (wait, _) = await app.call("team", [:])
         let ticket = try #require(wait.firstMatch(of: /Ticket (t\d+)/)?.1)
         #expect(await w.answer(.yes).hasPrefix("Newcomer wants to come in"))
-        let (late, bad) = await app.call("wait", ["ticket": .string(String(ticket))])
+        let (late, bad) = await app.finish("wait", ["ticket": .string(String(ticket))])
         #expect(late.contains("Working now")); #expect(!bad)
         // Once let in, it isn't asked about again, and somebody else can't take its tickets.
-        #expect(await app.call("read", ["paths": .string(w.project + "/a.txt")]).0 == "one\ntwo\n")
+        #expect(await app.finish("read", ["paths": .string(w.project + "/a.txt")]).0 == "one\ntwo\n")
         #expect(await App.call(try App(w.root + "/support", as: "Ann"))("wait", ["ticket": .string(String(ticket))]).1)
     }
     @Test func connectingNeverBringsTheWindowUp() async throws {
