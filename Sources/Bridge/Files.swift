@@ -79,10 +79,11 @@ enum Files {
         try FileManager.default.moveItem(atPath: from, toPath: to)      // to another disk
     }
     /// Every place where one text has another, changed to a third. Down to the byte: "é" typed in two ways is two things.
+    /// Pieces are only ever added onto a whole: macOS 26 itself crashes when something is added onto a piece.
     static func replace(_ old: Data, _ find: Data, _ new: Data) -> (text: Data, times: Int) {
         var out = Data(), from = old.startIndex, n = 0
-        while let r = old.range(of: find, in: from..<old.endIndex) { out += old[from..<r.lowerBound] + new; from = r.upperBound; n += 1 }
-        return (out + old[from...], n)
+        while let r = old.range(of: find, in: from..<old.endIndex) { out += old[from..<r.lowerBound]; out += new; from = r.upperBound; n += 1 }
+        out += old[from...]; return (out, n)
     }
 
     // MARK: Lists of small notes, one JSON a line

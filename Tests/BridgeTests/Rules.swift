@@ -420,7 +420,7 @@ func forAll(_ times: Int, line: Int = #line, isolation: isolated (any Actor)? = 
         try await forAll(80) { d, size in
             let bits = ["a", "b", "é", "e\u{301}", "\r\n", "\n", "\r", " ", "👩‍👩‍👧", "👩"], text = d.list(4 + size * 3) { d in d.of(bits) }.joined(), old = d.of(bits) + (d.chance(2) ? d.of(bits) : ""), new = d.of(["", "X", "é", "\n"]), raw = Data(text.utf8), find = Data(old.utf8)
             try raw.write(to: URL(fileURLWithPath: f)); var want = Data(), rest = raw[...], n = 0
-            while let r = rest.range(of: find) { want += rest[rest.startIndex..<r.lowerBound] + Data(new.utf8); rest = rest[r.upperBound...]; n += 1 }; want += rest
+            while let r = rest.range(of: find) { want += rest[rest.startIndex..<r.lowerBound]; want += Data(new.utf8); rest = rest[r.upperBound...]; n += 1 }; want += rest
             let did = (try? await w.call("edit", ["path": .string(f), "old": .string(old), "new": .string(new), "all": true])) != nil, now = FileManager.default.contents(atPath: f)!
             if did != (n > 0) || now != want { return "\(text.debugDescription): \(old.debugDescription) → \(new.debugDescription) gave \(String(decoding: now, as: UTF8.self).debugDescription), should be \(String(decoding: want, as: UTF8.self).debugDescription)" }
             guard case .text(let part) = try Files.read(f, from: 2, lines: 1) else { return "no text" }; let lines = now.split(separator: 10, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
