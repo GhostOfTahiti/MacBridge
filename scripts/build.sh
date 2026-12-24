@@ -21,9 +21,9 @@ sed "s/@VERSION@/$(<VERSION)/" Resources/Info.plist > "$new/Contents/Info.plist"
 
 # macOS remembers permissions by signature. scripts/signing.sh makes one that stays the same; without it the app still
 # runs, but macOS asks for the permissions again after every build.
-key="$out/signing/signing.keychain-db"
+sign="${MACBRIDGE_SIGNING:-$out/signing}"; key="$sign/signing.keychain-db"
 if [[ -f "$key" ]]; then
-  security unlock-keychain -p "$(<"$out/signing/pass")" "$key"
+  security unlock-keychain -p "$(<"$sign/pass")" "$key"
   codesign --force --options runtime --timestamp=none --keychain "$key" --sign "MacBridge" --entitlements Resources/app.entitlements "$new"
 else
   codesign --force --options runtime --timestamp=none --sign - --entitlements Resources/app.entitlements "$new"

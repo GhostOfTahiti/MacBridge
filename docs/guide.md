@@ -179,6 +179,6 @@ relay               the address: one small program for Cloudflare
 Tests               break-in attempts, run on a pretend Mac
 ```
 
-With `WRANGLER=<path to wrangler>` the tests also cover the address, and `node --test relay/test.mjs` tries to break into it. `MacBridge demo` opens the app with made-up agents, `MacBridge demo fresh` as a new owner sees it. The switches in Setup are real even there. Settings for one Mac, such as `MACBRIDGE_BUILD`, can go in `.local.env`, which stays out of Git. `scripts/knock.py` talks to a running MacBridge the way an agent does.
+With `WRANGLER=<path to wrangler>` the tests also cover the address, and `node --test relay/test.mjs` tries to break into it. `MacBridge demo` opens the app with made-up agents, `MacBridge demo fresh` as a new owner sees it. The switches in Setup are real even there. Settings for one Mac, such as `MACBRIDGE_BUILD` and `MACBRIDGE_SIGNING`, can go in `.local.env`, which stays out of Git. `scripts/knock.py` talks to a running MacBridge the way an agent does.
 
 </details>
