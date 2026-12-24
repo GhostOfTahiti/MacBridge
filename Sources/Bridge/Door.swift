@@ -102,11 +102,16 @@ private final class Visit: @unchecked Sendable {
     }
 }
 
+/// Says yes the first time it's asked, and no ever after. A class, because an older Swift doesn't let two tasks share a bare `Mutex`.
+final class Once: Sendable {
+    private let fresh = Mutex(true)
+    func take() -> Bool { fresh.withLock { f in defer { f = false }; return f } }
+}
 /// The task's result, or nil if it takes longer than `seconds`. The task carries on either way.
 func within<T: Sendable>(_ seconds: Double, _ task: Task<T, Error>) async -> Result<T, Error>? {
-    let first = Mutex(true)
+    let first = Once()
     return await withCheckedContinuation { c in
-        @Sendable func give(_ r: Result<T, Error>?) { if first.withLock({ f in defer { f = false }; return f }) { c.resume(returning: r) } }
+        @Sendable func give(_ r: Result<T, Error>?) { if first.take() { c.resume(returning: r) } }
         let late = Task { try? await Task.sleep(for: .seconds(seconds)); give(nil) }
         Task { give(await task.result); late.cancel() }
     }
