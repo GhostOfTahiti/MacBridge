@@ -62,9 +62,11 @@ public enum JSON: Sendable, Equatable, ExpressibleByStringLiteral, ExpressibleBy
             guard p[first] != 48 || i == first + 1 else { return nil }
             let whole = i
             if i < n, p[i] == UInt8(ascii: ".") { i += 1; guard digit() else { return nil }; while digit() { i += 1 } }
+            let end = i
             if i < n, p[i] | 32 == UInt8(ascii: "e") { i += 1; if i < n, p[i] == UInt8(ascii: "+") || p[i] == UInt8(ascii: "-") { i += 1 }; guard digit() else { return nil }; while digit() { i += 1 } }
             if i == whole, whole - first < 16 { return .number(first > from ? -small : small) }
-            return Double(String(decoding: UnsafeBufferPointer(start: p + from, count: i - from), as: UTF8.self)).flatMap { $0.isFinite ? .number($0) : nil }
+            guard let v = Double(String(decoding: UnsafeBufferPointer(start: p + from, count: i - from), as: UTF8.self)), v.isFinite else { return nil }
+            return v.isNormal || !(first..<end).contains { p[$0] > 48 } ? .number(v) : nil      // too small to be told from nothing: refused, as Apple does
         }
         mutating func text() -> String? {
             i += 1; let first = i; i = JSON.plain(p, i, n)
