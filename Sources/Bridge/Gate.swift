@@ -56,7 +56,7 @@ public struct Deed: Sendable, Identifiable, Equatable {
 /// What time it is, and waiting. Tests bring their own, so nothing there depends on how busy a Mac is.
 public struct Time: Sendable {
     public var now: @Sendable () -> Date = { .now }
-    public var wait: @Sendable (Double) async -> Void = { try? await Task.sleep(for: .seconds($0)) }
+    public var wait: @MainActor @Sendable (Double) async -> Void = { try? await Task.sleep(for: .seconds($0)) }
     public init() {}
 }
 
@@ -121,7 +121,7 @@ public struct Time: Sendable {
     @ObservationIgnored public var lastTouch: () -> Date = { .distantPast }
     @ObservationIgnored var lastBuzz = Date.distantPast
     /// Tests catch notifications here instead of sending them. False means the phone can't be reached there any more.
-    @ObservationIgnored var onPush: ((JSON, Push.Place) async -> Bool)?
+    @ObservationIgnored var onPush: (@MainActor (JSON, Push.Place) async -> Bool)?
     @ObservationIgnored public var onOutside: ((_ newAddress: Bool) -> Void)?
     /// Set by the app from the keyboard, trackpad and screen lock.
     public var away = false { didSet { if away != oldValue { awayChanged() } } }

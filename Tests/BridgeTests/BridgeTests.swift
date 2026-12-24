@@ -542,7 +542,7 @@ struct OneApp: Hands {
 
 /// The whole way in from the internet: the real address program, running on this Mac, with a pretend ChatGPT in front of it.
 ///   WRANGLER=<path to wrangler> scripts/build.sh test
-@Suite(.enabled(if: ProcessInfo.processInfo.environment["WRANGLER"] != nil)) struct OutsideTests {
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["WRANGLER"] != nil), .timeLimit(.minutes(4))) struct OutsideTests {
     let home = "http://localhost:8798", back = "https://chatgpt.com/connector/oauth/x"
     func ask(_ path: String, _ body: String? = nil, _ headers: [String: String] = [:]) async throws -> (Int, String) {
         var r = URLRequest(url: URL(string: home + path)!); r.httpMethod = body == nil ? "GET" : "POST"; r.httpBody = body.map { Data($0.utf8) }; headers.forEach { r.setValue($1, forHTTPHeaderField: $0) }
@@ -555,18 +555,16 @@ struct OneApp: Hands {
         relay.executableURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["WRANGLER"]!); relay.currentDirectoryURL = root.appendingPathComponent("relay")
         relay.arguments = ["dev", "--port", "8798", "--host", "localhost:8798", "--var", "MAC_KEY:" + (Proof.publicKey(w.gate.folder) ?? ""), "--persist-to", w.root + "/relay", "--show-interactive-dev-session=false"]
         relay.standardOutput = FileHandle.nullDevice; relay.standardError = FileHandle.nullDevice; try relay.run(); defer { relay.terminate() }
-        for _ in 0..<100 { if (try? await ask("/"))?.0 == 200 { break }; try await Task.sleep(for: .milliseconds(200)) }
+        await until { (try? await ask("/"))?.0 == 200 }
 
         let door = Door(gate: w.gate, tools: w.box, version: "test"), outside = Outside(door: door)
         await MainActor.run { var s = w.gate.settings; s.address = "localhost:8798"; w.gate.change(s); w.gate.onOutside = { _ in Task { await outside.sync() } } }
         let line = Task { await outside.run() }; defer { line.cancel() }
-        for _ in 0..<50 where await !w.gate.reached { try await Task.sleep(for: .milliseconds(100)) }
-        #expect(await w.gate.reached)
+        await until { await w.gate.reached }
 
         let hello = #"{"redirect_uris":["\#(back)"]}"#
         #expect(try await ask("/register", hello).0 == 403)
-        await w.gate.expect(10); try await Task.sleep(for: .milliseconds(300))
-        let id = JSON.parse(Data(try await ask("/register", hello).1.utf8))!["client_id"].string!
+        await w.gate.expect(10); var known: String?; try await until { known = JSON.parse(Data(try await ask("/register", hello).1.utf8))?["client_id"].string; return known != nil }; let id = known!
         let q = form(["response_type": "code", "client_id": id, "redirect_uri": back, "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "code_challenge_method": "S256", "state": "s"])
         let page = try await ask("/authorize", q, ["Origin": home]).1, ticket = String(page.firstMatch(of: /body: "([\w-]+)"/)!.1), number = String(page.firstMatch(of: /class="moon">(\d\d)</)!.1)
         async let go = ask("/authorize/wait", ticket)
@@ -585,12 +583,11 @@ struct OneApp: Hands {
 
         // A phone on the same address.
         #expect(await w.gate.takesPhones); #expect(try await ask("/phone", #"{"do":"hello","code":"000000"}"#, ["Origin": home]).0 == 401)
-        await w.gate.expectPhone(true); try await Task.sleep(for: .milliseconds(300))
-        let said = JSON.parse(Data(try await ask("/phone", String(decoding: JSON.object(["do": "hello", "code": .string(w.gate.pairing!.code)]).line, as: UTF8.self), ["Origin": home]).1.utf8))!
-        #expect(said["push"].string == Push.key(w.gate.folder))
+        await w.gate.expectPhone(true); let right = String(decoding: JSON.object(["do": "hello", "code": .string(await w.gate.pairing!.code)]).line, as: UTF8.self); var said = (0, "")
+        try await until { said = try await ask("/phone", right, ["Origin": home]); return said.0 == 200 }
+        #expect(JSON.parse(Data(said.1.utf8))?["push"].string == Push.key(w.gate.folder))
 
-        await w.gate.remove(w.gate.links[0]); try await Task.sleep(for: .milliseconds(300))
-        #expect(try await ask("/mcp", "{}", ["Authorization": "Bearer " + key]).0 == 401)
+        await w.gate.remove(w.gate.links[0]); try await until { try await ask("/mcp", "{}", ["Authorization": "Bearer " + key]).0 == 401 }
     }
 }
 
