@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Keep this open in Terminal while an agent works on MacBridge. It builds and opens the app when the agent asks,
+# Keep this open in Terminal while a developer works on MacBridge. Other agents can't reach it. It builds and opens the app when the developer asks,
 # and writes what happened to dev.log. It only knows the words below. Close the window to stop it.
 #   build · test · install · quit · demo <page> · picture <page> · knock <name> <tool> (asks the installed app, like any agent)
 here="${0:A:h:h}"; [[ -f "$here/.local.env" ]] && source "$here/.local.env"; export MACBRIDGE_BUILD="${MACBRIDGE_BUILD:-$here/.build}"

@@ -639,6 +639,116 @@ struct OneApp: Hands {
     }
 }
 
+/// MacBridge's own code: closed for everybody, except a developer that the owner let in with a finger.
+@MainActor @Suite struct DeveloperTests {
+    let w: World
+    var own: String { w.root + "/work/Bridge" }
+    init() throws {
+        w = try World()
+        try FileManager.default.createDirectory(atPath: own + "/Sources", withIntermediateDirectories: true)
+        try "lock\n".write(toFile: own + "/Sources/Gate.swift", atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(atPath: w.project + "/way", withDestinationPath: own)
+        var s = w.gate.settings; s.own = [own]; w.gate.change(s)
+    }
+    func role(_ r: String) { w.gate.change("Ann/Agents") { $0.role = r } }
+    func letIn() async throws { role("Developer"); async let said = w.answer(.yes); _ = try await w.call("workshop", ["what": "status"]); _ = await said }
+
+    @Test(arguments: ["Tester", "Developer"]) func nobodyGetsInOnWordsAlone(_ r: String) async throws {
+        role(r); let f = own + "/Sources/Gate.swift", around = w.project + "/way/Sources/Gate.swift", before = w.gate.asks.count
+        for p in [f, around, own, own.uppercased()] { await #expect(throws: Refusal.self) { try await w.call("read", ["paths": .string(p)]) } }
+        for p in [f, around, own + "/New.swift"] {
+            await #expect(throws: Refusal.self) { try await w.call("write", ["path": .string(p), "text": "open"]) }
+            await #expect(throws: Refusal.self) { try await w.call("edit", ["path": .string(p), "old": "lock", "new": "open"]) }
+        }
+        await #expect(throws: Refusal.self) { try await w.call("delete", ["paths": .string(own)]) }
+        await #expect(throws: Refusal.self) { try await w.call("move", ["from": .string(own), "to": .string(w.root + "/work/Mine")]) }
+        await #expect(throws: Refusal.self) { try await w.call("move", ["from": .string(w.project + "/a.txt"), "to": .string(own + "/a.txt")]) }
+        await #expect(throws: Refusal.self) { try await w.run("ls", in: own) }
+        #expect(try await w.call("find", ["folder": .string(w.root + "/work"), "text": "lock"]) == "Nothing found.")
+        #expect(w.text("work/Bridge/Sources/Gate.swift") == "lock\n"); #expect(w.gate.asks.count == before)
+    }
+    @Test(arguments: ["cat ../Bridge/Sources/Gate.swift", "cat way/Sources/Gate.swift", "ls ../Bridge", "cp -R ../Bridge mine; cat mine/Sources/Gate.swift", "echo open > ../Bridge/Sources/Gate.swift; cat ../Bridge/Sources/Gate.swift", "mv ../Bridge mine; cat mine/Sources/Gate.swift", "rm -rf ../Bridge; cat way/Sources/Gate.swift", "ln ../Bridge/Sources/Gate.swift g; cat g", "python3 -c 'print(open(\"../Bridge/Sources/Gate.swift\").read())'"])
+    func theWallKeepsItShut(_ c: String) async throws {
+        let said = try await w.run(c)
+        #expect(!said.contains("lock\n") && !said.contains("open\n") && !said.contains("Sources\n")); #expect(w.text("work/Bridge/Sources/Gate.swift") == "lock\n")
+    }
+    @Test func theRoleComesFirstThenAFinger() async throws {
+        await #expect(throws: Refusal.self) { try await w.call("workshop", ["what": "status"]) }
+        #expect(w.gate.asks.isEmpty)                                                        // a tester can't even ask
+        role("Developer"); async let no = w.answer(.no)
+        await #expect(throws: Refusal.self) { try await w.call("workshop", ["what": "status"]) }
+        #expect(await no.hasPrefix("Ann wants to work on MacBridge itself | Its role is Developer, through Test"))
+        await #expect(throws: Refusal.self) { try await w.call("read", ["paths": .string(own + "/Sources/Gate.swift")]) }
+        try await letIn()
+        #expect(try await w.call("edit", ["path": .string(own + "/Sources/Gate.swift"), "old": "lock", "new": "better lock"]).hasPrefix("Saved"))
+        #expect(try await w.run("cat Sources/Gate.swift", in: own).contains("better lock"))
+        #expect(w.gate.asks.isEmpty)
+    }
+    @Test func onlyAFingerOnThisMac() async throws {
+        role("Developer"); let t = Task { try await w.call("workshop", ["what": "status"]) }
+        while w.gate.asks.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(w.gate.asks[0].here); w.gate.answer(w.gate.asks[0], .no); _ = try? await t.value
+    }
+    @Test func theSameNameFromAnotherAppIsntADeveloper() async throws {
+        try await letIn(); let other = Maker(name: "Else", app: "Else", mark: "else", signed: true), f: JSON = .string(own + "/Sources/Gate.swift")
+        async let come = w.answer(.yes)
+        await #expect(throws: Refusal.self) { try await w.box.call("read", ["paths": f], as: "Ann", from: other, ticket: "t") }
+        #expect(await come.contains("come in"))                                             // let in, but only as an ordinary agent
+        await #expect(throws: Refusal.self) { try await w.box.call("write", ["path": f, "text": "open"], as: "Ann", from: other, ticket: "t") }
+        #expect(try await w.call("read", ["paths": f]).contains("lock"))
+        w.gate.change("Ann/Agents") { $0.makers = [other] }; w.gate.change("Ann/Agents") { $0.makers = [w.maker] }
+        await #expect(throws: Refusal.self) { try await w.call("read", ["paths": f]) }      // its own app went and came back, so it asks again
+    }
+    @Test func anotherRoleTakesItBack() async throws {
+        try await letIn(); let was = w.gate.stamp("Ann"); role("Writer")
+        #expect(w.gate.stamp("Ann") != was)
+        await #expect(throws: Refusal.self) { try await w.call("read", ["paths": .string(own + "/Sources/Gate.swift")]) }
+        role("Developer")                                                                   // the word again isn't the finger again
+        await #expect(throws: Refusal.self) { try await w.call("read", ["paths": .string(own + "/Sources/Gate.swift")]) }
+    }
+    @Test func aDeveloperStillCantTouchTheGateOrSecrets() async throws {
+        try await letIn()
+        for f in ["gate.json", "address.key", "History"] {
+            await #expect(throws: Refusal.self) { try await w.call("read", ["paths": .string(w.root + "/support/" + f)]) }
+            await #expect(throws: Refusal.self) { try await w.call("write", ["path": .string(w.root + "/support/" + f), "text": "{}"]) }
+        }
+        #expect(!(try await w.run("cat \(w.root)/support/gate.json", in: own)).contains("settings"))
+        async let said = w.answer(.no)
+        await #expect(throws: Refusal.self) { try await w.call("read", ["paths": .string(w.root + "/secret/key")]) }
+        #expect(await said.contains("open a private file"))
+    }
+    @Test func statusTellsAllButTheKeys() async throws {
+        w.gate.phones = [Phone(id: "phone-word", name: "iPhone", made: .now, passkey: Data("passkey-half".utf8), place: nil)]
+        try await letIn()
+        await #expect(throws: Refusal.self) { try await w.call("read", ["paths": "/nothing/here"]) }
+        let s = try await w.call("workshop", ["what": "status"])
+        for x in ["Gate: open", "Ann, Developer, in Agents, developer", "Phones: 1", own, "Ann read: "] { #expect(s.contains(x), "\(x)") }
+        for x in ["phone-word", "passkey", maker.mark + "\"", "s3cret"] { #expect(!s.contains(x), "\(x)") }
+        #expect(try await w.call("workshop", ["what": "history"]).contains("Ann checked how MacBridge is doing"))
+        await #expect(throws: Refusal.self) { try await w.call("workshop", ["what": "history", "day": "../../support/gate"]) }
+        #expect(try await w.call("workshop", ["what": "crashes"]) == "No crash reports.")
+    }
+    private var maker: Maker { w.maker }
+    @Test func foldersAreOnlyEverAdded() async throws {
+        try await letIn(); let more = w.root + "/home/Desktop"
+        async let no = w.answer(.no)
+        await #expect(throws: Refusal.self) { try await w.call("workshop", ["what": "own", "paths": .string(more)]) }
+        _ = await no; #expect(w.gate.settings.own == [own])
+        async let yes = w.answer(.yes)
+        _ = try await w.call("workshop", ["what": "own", "paths": .string(more)])
+        #expect(await yes.hasPrefix("Ann wants to keep MacBridge's own folders for developers | \(own), ~/Desktop"))
+        #expect(w.gate.settings.own == [own, "~/Desktop"])
+        #expect(Gate(folder: w.root + "/support", person: w.root + "/home").settings.own == [own, "~/Desktop"])     // and it's still so after a restart
+        await #expect(throws: Refusal.self) { try await w.call("workshop", ["what": "own", "paths": .string(w.root + "/outside")]) }
+    }
+    @Test func anOlderGateFileStillOpens() throws {
+        let f = w.root + "/old"; try FileManager.default.createDirectory(atPath: f, withIntermediateDirectories: true)
+        try ##"{"settings":{"owner":"Sam","work":["~/w"],"guarded":[],"secret":[],"trash":"~/t"},"team":[{"name":"Ada","role":"Developer","group":"Agents","color":"#fff","makers":[],"powers":["Files"],"resting":false,"apps":[]}],"shut":false}"##.write(toFile: f + "/gate.json", atomically: true, encoding: .utf8)
+        let g = Gate(folder: f, person: w.root + "/home")
+        #expect(g.trouble == nil && !g.shut && g.settings.own == nil && g.team.first?.isDeveloper == false)
+    }
+}
+
 @Suite struct WordTests {
     @Test func packages() {
         #expect(Packages.wanted("cd x && npm i -D left-pad@1.0 @types/node; pip install 'requests>=2' && cargo add serde").map(\.name) == ["left-pad", "@types/node", "requests", "serde"])

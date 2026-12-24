@@ -22,6 +22,11 @@ public struct Agent: Codable, Sendable, Identifiable, Equatable {
     public var powers: Set<Power> = Set(Power.allCases)
     public var resting = false
     public var apps: [String] = []             // apps it may use, by bundle id
+    var developer: [String]?                   // the apps, by their mark, from which it may work on MacBridge itself. Each approved with Touch ID
+    /// The owner gave it the role, such as "Developer". That alone opens nothing, because an app can call itself anything.
+    var saysDeveloper: Bool { role.lowercased().split { !$0.isLetter }.contains { $0.hasPrefix("developer") } }
+    public var isDeveloper: Bool { saysDeveloper && developer?.isEmpty == false }
+    func isDeveloper(from m: Maker) -> Bool { saysDeveloper && developer?.contains(m.mark) == true }
     public var id: String { name + "/" + group }
     public init(name: String, role: String, group: String, color: String, photo: String? = nil) {
         self.name = name; self.role = role; self.group = group; self.color = color; self.photo = photo
@@ -101,6 +106,8 @@ public struct Deed: Codable, Sendable, Identifiable, Equatable {
     @ObservationIgnored var held: [String: Task<[Content], Error>] = [:]
     @ObservationIgnored var touched: [String: (agent: String, at: Date)] = [:]
     @ObservationIgnored private var number = 0
+    /// What was refused or failed, for developers. Forgotten when MacBridge closes.
+    @ObservationIgnored var trail: [String] = []
 
     public nonisolated static let home = NSHomeDirectory() + "/Library/Application Support/MacBridge"
     /// `person` is the home folder that "~" stands for. Tests use a pretend one.
@@ -129,6 +136,13 @@ public struct Deed: Codable, Sendable, Identifiable, Equatable {
         rename(folder + "/gate.new", folder + "/gate.json")
     }
     private func historyFile(_ day: Date) -> String { "\(folder)/History/\(Keep.stamp("yyyy-MM-dd", day)).jsonl" }
+    /// One day's finished things, for developers.
+    func history(_ day: String?) throws -> String {
+        let day = day ?? Keep.stamp("yyyy-MM-dd", .now)
+        guard day.wholeMatch(of: /\d{4}-\d{2}-\d{2}/) != nil else { throw Refusal("Write the day like 2026-12-24.") }
+        let d = JSONDecoder(), all = (FileManager.default.contents(atPath: "\(folder)/History/\(day).jsonl") ?? Data()).split(separator: 10).compactMap { try? d.decode(Deed.self, from: Data($0)) }
+        return all.isEmpty ? "Nothing on \(day)." : all.suffix(400).map { "\(Keep.stamp("HH:mm:ss", $0.at)) \($0.agent) \($0.what)" + ($0.detail.isEmpty ? "" : " | " + Plain.clean($0.detail, 160)) }.joined(separator: "\n")
+    }
     private func loadToday() {
         let days = [Date.now.addingTimeInterval(-86_400), .now]
         let d = JSONDecoder()
@@ -161,12 +175,14 @@ public struct Deed: Codable, Sendable, Identifiable, Equatable {
     public func change(_ id: Agent.ID, _ edit: (inout Agent) -> Void) {
         guard let i = team.firstIndex(where: { $0.id == id }) else { return }
         let was = team[i], old = was.name; edit(&team[i])
+        // Getting the role or the app back needs a finger again.
+        if let d = team[i].developer { let here = team[i].makers.map(\.mark); team[i].developer = team[i].saysDeveloper ? d.filter(here.contains) : nil }
         let now = team[i]
         if now.name != old {
             working[old] = nil
             for j in jobs.values where j.agent == old { j.stop("\(settings.owner) renamed \(old) to \(now.name).") }
         }
-        if now.name != old || now.resting && !was.resting || !was.powers.isSubset(of: now.powers) || was.apps.contains(where: { !now.apps.contains($0) }) || was.makers.contains(where: { m in !now.makers.contains { $0.mark == m.mark } }) { takeBack(old) }
+        if now.name != old || now.resting && !was.resting || was.isDeveloper && !now.isDeveloper || !was.powers.isSubset(of: now.powers) || was.apps.contains(where: { !now.apps.contains($0) }) || was.makers.contains(where: { m in !now.makers.contains { $0.mark == m.mark } }) { takeBack(old) }
         save()
     }
     /// Agents are told apart by name, so two can't share one.
@@ -178,11 +194,11 @@ public struct Deed: Codable, Sendable, Identifiable, Equatable {
     }
     public func change(_ s: Settings) {
         let was = settings; settings = s; save()
-        let tighter = was.work.contains { !s.work.contains($0) } || s.guarded.contains { !was.guarded.contains($0) } || s.secret.contains { !was.secret.contains($0) } || s.noSeeing == true && was.noSeeing != true || s.noPressing == true && was.noPressing != true
+        let tighter = was.work.contains { !s.work.contains($0) } || s.guarded.contains { !was.guarded.contains($0) } || s.secret.contains { !was.secret.contains($0) } || (s.own ?? []).contains { !(was.own ?? []).contains($0) } || s.noSeeing == true && was.noSeeing != true || s.noPressing == true && was.noPressing != true
         if tighter { takeBack(nil) }
         if s.address != was.address { onOutside?(true) }
     }
-    public func places(for agent: String) -> Places { Places(settings, agent: agent, home: person, support: folder) }
+    public func places(for agent: String, developer: Bool = false) -> Places { Places(settings, agent: agent, home: person, support: folder, developer: developer) }
 
     // MARK: The internet
 

@@ -19,13 +19,14 @@ enum Wall {
         let open = Places.openLibrary.map { "(subpath \(quote(library + "/" + $0)))" }.joined(separator: " ")
         let write = (writable + ["/private/tmp", p.full(NSTemporaryDirectory())])   // throwaway folders that macOS empties by itself
             .map { "(subpath \(quote($0)))" }.joined(separator: " ")
-        let guarded = (p.guarded.map(\.path) + [p.support, p.trash]).map { "(subpath \(quote($0)))" }.joined(separator: " ")
+        let guarded = (p.guarded.map(\.path) + p.closed + [p.support, p.trash]).map { "(subpath \(quote($0)))" }.joined(separator: " ")
         // Moving a folder would carry a guarded one inside it away, so the folders above guarded ones stay put.
-        let above = Set((p.guarded.map(\.path) + p.secret + writable + [p.trash]).flatMap { path -> [String] in
+        let above = Set((p.guarded.map(\.path) + p.secret + p.closed + writable + [p.trash]).flatMap { path -> [String] in
             var up = [String](), at = path
             while at.count > 1 { up.append(at); at = (at as NSString).deletingLastPathComponent }
             return up
         }).sorted().map { "(literal \(quote($0)))" }.joined(separator: " ")
+        let closed = p.closed.map { " (subpath \(quote($0)))" }.joined()
         let names = "(regex #\"\(Places.secretName)\")"
         // The last matching rule wins, so what must stay closed comes last.
         var rules = """
@@ -37,7 +38,7 @@ enum Wall {
         (deny file-write-unlink \(above))
         (deny file-read-data file-read-xattr (subpath \(quote(library))))
         (allow file-read-data file-read-xattr \(open) (literal \(quote(library))))
-        (deny file-read-data file-read-xattr \(secrets) \(names) (subpath \(quote(p.support))))
+        (deny file-read-data file-read-xattr \(secrets) \(names) (subpath \(quote(p.support)))\(closed))
         (deny mach-lookup)
         (allow mach-lookup \(services.map { "(global-name \(quote($0)))" }.joined(separator: " ")))
         (deny mach-register mach-priv-task-port mach-task-name appleevent-send lsopen job-creation authorization-right-obtain system-privilege)

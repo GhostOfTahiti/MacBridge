@@ -64,6 +64,7 @@ public struct Toolbox: Sendable {
         tool("look", "See a Mac app: a picture of its window and a numbered list of its buttons, fields and text. Works while it's in the background.", ["app": text("App name"), "picture": flag("Include a picture (default true)"), "why": why], needs: ["app"], reads: true),
         tool("use", "Use a Mac app. Steps run in order: {press: \"e12\" or a button's name}, {type: \"text\", into: \"e7\"}, {key: \"cmd+s\"}, {menu: \"File > Export\"}, {scroll: \"e3\", by: 5}, {wait: 1}. Look first.", ["app": text("App name"), "steps": ["type": "array", "items": ["type": "object"]], "why": why], needs: ["app", "steps"]),
         tool("chrome", "Use the owner's Chrome. Actions: tabs, open (url), read (tab), press (tab, name), type (tab, into, text), close (tab).", ["action": ["type": "string", "enum": ["tabs", "open", "read", "press", "type", "close"]], "tab": text("Tab id from `tabs`"), "url": text("Address"), "name": text("The words on the button or link"), "into": text("The field's label"), "text": text("Text to type"), "why": why], needs: ["action"]),
+        tool("workshop", "Only for agents that work on MacBridge itself. `status`: settings, team and what was refused lately. `history`: what was done on a day. `crashes`: the last crash reports. `own`: asks the owner to keep MacBridge's own folders for developers. It never shows keys and can't change what anyone may do.", ["what": ["type": "string", "enum": ["status", "history", "crashes", "own"]], "day": text("For history, such as 2026-12-24 (default today)"), "paths": list("For own: every folder with MacBridge's code or builds"), "why": why], needs: ["what"]),
         tool("team", "See who's working where on this Mac, so you don't get in each other's way.", [:], reads: true),
     ]
     /// For agents in the cloud. Several can share one connection, so each call says who it's from.
@@ -79,10 +80,13 @@ public struct Toolbox: Sendable {
 
     /// One call from an agent. `ticket` names it, so a slow one can be picked up later.
     func call(_ tool: String, _ a: JSON, as name: String, from maker: Maker, ticket: String) async throws -> [Content] {
+        do { return try await act(tool, a, as: name, from: maker, ticket: ticket) } catch { await gate.failed(name, tool, error); throw error }
+    }
+    private func act(_ tool: String, _ a: JSON, as name: String, from maker: Maker, ticket: String) async throws -> [Content] {
         guard Self.all.contains(where: { $0["name"].string == tool }) else { throw Refusal("There's no tool called \(tool).") }
         guard !a.hasZero else { throw Refusal("A text in this call has a hidden zero in it. Take it out.") }
         let stamp = await gate.stamp(name), me = try await gate.admit(name, maker, power: Self.powers[tool])
-        let p = await gate.places(for: me.name)
+        let p = await gate.places(for: me.name, developer: me.isDeveloper(from: maker))
         let c = Caller(gate: gate, name: me.name, stamp: stamp, places: p, keep: Keep(trash: p.trash, agent: me.name), why: Plain.clean(a["why"].string ?? ""))
         if let d = a["doing"].string, !d.isEmpty { await gate.note(me.name, doing: Plain.clean(d, 60)) } else { await gate.note(me.name, doing: Self.doing[tool] ?? "Working") }
         switch tool {
@@ -95,10 +99,11 @@ public struct Toolbox: Sendable {
         case "run": return try await run(a, c, ticket: ticket)
         case "look", "use": return try await app(tool, a, c, me)
         case "chrome": return try await chrome(a, c, me)
+        case "workshop": return try await workshop(a, c, me, maker)
         default: return await team(c)
         }
     }
-    private static let doing = ["read": "Reading", "find": "Looking for a file", "write": "Writing a file", "edit": "Editing a file", "move": "Moving files", "delete": "Clearing up", "look": "Looking at an app", "use": "Using an app", "chrome": "Using Chrome", "team": "Checking who's here"]
+    private static let doing = ["read": "Reading", "find": "Looking for a file", "write": "Writing a file", "edit": "Editing a file", "move": "Moving files", "delete": "Clearing up", "look": "Looking at an app", "use": "Using an app", "chrome": "Using Chrome", "workshop": "Checking MacBridge", "team": "Checking who's here"]
 
     struct Caller: Sendable {
         let gate: Gate, name: String, stamp: Gate.Stamp, places: Places, keep: Keep, why: String

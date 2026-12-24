@@ -23,6 +23,8 @@ You need an Apple silicon Mac with macOS 26 or later, and Touch ID.
 
 **Updating.** Download the new version and open it. It offers to replace the old one and keeps your team, folders and history. To hear about new versions, press **Watch**, **Custom**, **Releases** on the GitHub page.
 
+**Going back.** Every version stays on the [releases page](https://github.com/GhostOfTahiti/MacBridge/releases). Close MacBridge from its menu, drag the older one into Applications and press **Replace**. Your team, folders and history stay. Opening it from Downloads isn't enough, because MacBridge never replaces a newer version by itself.
+
 **Removing it.** Choose <b>Stop MacBridge and every agent</b> in its menu, move it from Applications to the Trash, and take the <code>macbridge</code> entry out of your AI apps' MCP settings. Its own data is in <code>~/Library/Application Support/MacBridge</code>.
 
 ## Connect the AI in your browser
@@ -161,6 +163,7 @@ It's Swift, with no outside packages. The address is one JavaScript file and one
 ```
 Sources/Bridge      the engine, no windows
   Door, Connect     how agents get in: a private socket and a small helper
+  Workshop          what developers of MacBridge may see, and who counts as one
   Identity          which app is really calling
   Gate              the team, open or shut, requests, history
   Places            where an agent may read and write

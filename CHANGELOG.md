@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.6, 24-12-2026
+- **MacBridge's own code is closed to agents.** Only a developer can open, change, move or run anything in the folders with MacBridge's code and builds. A developer is an agent whose role on its card says Developer, and that you let in once with Touch ID on this Mac. The yes counts for one app. Change the role or take the app back, and it's over.
+- **Developers can find out what's wrong.** The new tool `workshop` shows the settings, the team, what was refused lately, any day's history and crash reports. It never shows keys, and it can't change what an agent may do. That stays with you.
+- Nothing looks different.
+
 ## 1.0.5, 23-12-2026
 - **No copies left behind.** Before a command changes a project, MacBridge makes a quick copy of it and removes it afterwards. If MacBridge stopped in the middle, that copy used to stay on your Mac for good. Now it's cleared the next time MacBridge opens.
 - What such a command replaced or deleted still goes to the trash folder. Copies that 1.0.4 or older left behind go there too, under "MacBridge", so you can look before you delete them.

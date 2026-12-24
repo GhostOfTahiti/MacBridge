@@ -13,6 +13,8 @@ public struct Settings: Codable, Sendable, Equatable {
     public var guarded: [Guarded]
     /// Extra files or folders that hold secrets.
     public var secret: [String]
+    /// MacBridge's own code and builds. Only its developers get in.
+    public var own: [String]?
     public var trash: String
     /// Where agents in the cloud knock, such as macbridge.example.com.
     public var address: String?
@@ -38,6 +40,8 @@ public struct Places: Sendable {
     public let home: String, support: String, trash: String
     public let work: [String]
     let guarded: [Settings.Guarded], secret: [String]
+    /// MacBridge's own folders that are closed for this agent. Empty for a developer.
+    let closed: [String]
 
     /// Parts of ~/Library that hold tools and caches. Everything else there is private.
     static let openLibrary = ["Developer", "Fonts", "Caches", "Python", "Mobile Documents/com~apple~CloudDocs"]
@@ -47,7 +51,7 @@ public struct Places: Sendable {
     /// Files that hold keys wherever they are. The same pattern goes into the wall.
     static let secretName = #"/(id_(rsa|dsa|ecdsa|ed25519)|key\.pem|keychain\.pass|\.env|\.env\.(local|production|development|prod|dev)|[^/]*\.(p12|pfx|p8|keychain|keychain-db)|[^/]*private[^/]*\.pem)$"#
 
-    public init(_ s: Settings, agent: String, home: String = NSHomeDirectory(), support: String? = nil) {
+    public init(_ s: Settings, agent: String, home: String = NSHomeDirectory(), support: String? = nil, developer: Bool = false) {
         self.home = home
         self.support = support ?? home + "/Library/Application Support/MacBridge"
         func full(_ p: String) -> String {
@@ -57,7 +61,9 @@ public struct Places: Sendable {
         work = s.work.map(full)
         guarded = s.guarded.map { .init(path: full($0.path), label: $0.label) }
         secret = s.secret.map(full)
+        closed = developer ? [] : (s.own ?? []).map(full)
     }
+    static let onlyDevelopers = "That's MacBridge itself. Only its developers can go there. If that's your role, call `workshop` first."
 
     public func full(_ path: String) -> String { Places.real(path, home: home) }
 
@@ -98,6 +104,7 @@ public struct Places: Sendable {
     /// `path` must come from `full`.
     public func read(_ path: String) -> Access {
         if Places.inside(path, support) || path.hasPrefix("/dev/") || path.hasPrefix("/.vol") { return .never("That's MacBridge's own data. No agent can open it.") }
+        if closed.contains(where: { Places.inside(path, $0) }) { return .never(Places.onlyDevelopers) }
         return isSecret(path) ? .ask("open a private file") : .free
     }
 
@@ -105,10 +112,11 @@ public struct Places: Sendable {
     /// Nil for ordinary places outside the work folders.
     private func rule(_ path: String) -> Access? {
         if Places.inside(path, support) || path.hasPrefix("/dev/") || path.hasPrefix("/.vol") { return .never("That's MacBridge's own data. No agent can change it.") }
+        if closed.contains(where: { Places.inside(path, $0) }) { return .never(Places.onlyDevelopers) }
         if Places.inside(path, "/System") || work.contains(where: { Places.fold($0) == Places.fold(path) }) || Places.fold(path) == Places.fold(home) {
             return .never("That folder itself can't be changed.")
         }
-        if ([support, trash] + secretFolders).contains(where: { Places.inside($0, path) }) { return .never("That folder holds things agents can't move.") }
+        if ([support, trash] + secretFolders + closed).contains(where: { Places.inside($0, path) }) { return .never("That folder holds things agents can't move.") }
         if isSecret(path) { return .ask("change a private file") }
         if let g = guarded.first(where: { Places.inside(path, $0.path) || Places.inside($0.path, path) }) { return .ask("change \(g.label)") }
         if Places.inside(path, trash) { return .ask("change something in the trash") }
