@@ -41,7 +41,8 @@ struct Wish: Sendable {
         }
     }
     private static func odd(_ key: String) -> Refusal { Refusal("`\(Plain.clean(key, 40))` isn't written the right way.") }
-    private static func fields(_ j: JSON, _ what: String) throws -> [(key: String, value: JSON)] { if j == .null { return [] }; guard case .object(let o) = j else { throw odd(what) }; return o.sorted { $0.key < $1.key } }
+    /// An app that still has an older list of the tools sends an object as text, so that counts too.
+    private static func fields(_ j: JSON, _ what: String) throws -> [(key: String, value: JSON)] { if j == .null { return [] }; guard case .object(let o) = j.string.flatMap({ JSON.parse(Data($0.utf8)) }) ?? j else { throw odd(what) }; return o.sorted { $0.key < $1.key } }
     private static func flag(_ j: JSON, _ key: String) throws -> Bool { guard let b = j.bool else { throw odd(key) }; return b }
     private static func list(_ j: JSON, _ key: String) throws -> [String] { guard case .array(let v) = j else { throw odd(key) }; return try v.map { guard let s = $0.string else { throw odd(key) }; return s } }
     /// A line that's in the list already may stay as it is. A new one has to be a real folder, written plainly: no way back up, no shortcut to somewhere else, nothing hidden in the name.

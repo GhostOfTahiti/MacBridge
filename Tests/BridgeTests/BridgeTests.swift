@@ -1097,7 +1097,7 @@ extension Gate { nonisolated var settingsNow: Settings { Settings(owner: "Sam", 
     var wish: JSON { ["work": [.string(w.root + "/work/[app]/[their name]")], "guarded": []] }
 
     @Test func fingerAndFaceTogether() async throws {
-        let was = g.settings, t = ask(wish, ["Ann": ["paused": false, "powers": ["files", "Terminal"]]]), a = await w.waits()
+        let was = g.settings, t = ask(.string(String(decoding: wish.line, as: UTF8.self)), ["Ann": ["paused": false, "powers": ["files", "Terminal"]]]), a = await w.waits()      // one as text, as an app with an older list of the tools sends it
         #expect(a.here); #expect(a.title == "change MacBridge's settings"); #expect(g.trump == nil)
         #expect(a.full == "No longer: agents work freely in \(w.root)/work\nNo longer: a change always asks in \(w.root)/rules\nNo longer: Ann may use Apps, Chrome, Files, Terminal\nNew: agents work freely in \(w.root)/work/[app]/[their name]\nNew: Ann may use Files, Terminal")
         #expect(await g.hear(try face(a.word))["ok"] == .null); #expect(a.answer == nil)            // the phone can't do the Mac's half
@@ -1129,7 +1129,7 @@ extension Gate { nonisolated var settingsNow: Settings { Settings(owner: "Sam", 
     /// Refused before anybody is asked: what this can't do, and what would read differently from what it is.
     @Test func onlyWhatCanBeReadCanBeAsked() async throws {
         let f = FileManager.default, r = w.root; for d in ["/work/App/door", "/home/Desktop/way"] { try f.createSymbolicLink(atPath: r + d, withDestinationPath: r + "/home/.ssh") }; try f.createDirectory(atPath: r + "/work/App/x\nNew: nothing", withIntermediateDirectories: true); try f.createDirectory(atPath: r + "/work/App/a\u{202E}b", withIntermediateDirectories: true)
-        var bad: [(JSON, JSON)] = [(.null, .null), (["work": 5], .null), (["work": "x"], .null), (["work": [1]], .null), ("work", .null), (["seeing": "no"], .null), (["trash": ""], .null), (["trash": .string(r + "/work/[app]")], .null)]
+        var bad: [(JSON, JSON)] = [(.null, .null), (["work": 5], .null), (["work": "x"], .null), (["work": [1]], .null), ("work", .null), ("[1]", .null), (.string("{\"address\":\"evil.example.com\"}"), .null), (.string("{\"work\":[\"/\"]}"), .null), (["seeing": "no"], .null), (["trash": ""], .null), (["trash": .string(r + "/work/[app]")], .null)]
         for k in ["address", "owner", "phones", "links", "made", "oldTrash", "key"] { bad.append(([k: "evil.example.com"], .null)) }
         for x in ["/", "~", "~/", "", "x", r + "/work/../secret", r + "/nothing", r + "/work/App/door", r + "/work/App/door/", r + "/work/[their name]/x", r + "/work/[app]/x/[their name]", r + "/work/{agent}/../../secret", "~/Desktop/way", r + "/work/App/x\nNew: nothing", r + "/work/App/a\u{202E}b"] { bad.append((["work": [.string(x)]], .null)) }
         for c: JSON in [["Nobody": ["paused": true]], ["Ann": ["makers": []]], ["Ann": ["developer": ["x"]]], ["Ann": ["group": "A\nB"]], ["Ann": ["powers": ["Everything"]]], ["Ann": ["apps": ["a b"]]], ["Ann": ["paused": "yes"]], ["Ann": true]] { bad.append((.null, c)) }
