@@ -1,9 +1,9 @@
 # Where MacBridge stands
 
-**Version** 1.1.0. **Updated** 24-12-2026.
+**Version** 1.1.1. **Updated** 24-12-2026.
 
 ## Tested
-- 126 test groups on macOS 27.3. 28 of them are rules that make up their own cases every time; the rest are break-ins on a pretend Mac: eleven ways to fake a yes from a phone, four to fake the trump card, and more than 70 commands that try to look harmless in plain words. Five full runs in a row without a miss, four of them on a Mac with twice as much to do as it has cores.
+- 130 test groups on macOS 27.3. 28 of them are rules that make up their own cases every time; the rest are break-ins on a pretend Mac: eleven ways to fake a yes from a phone, four to fake the trump card, nine ways to get a setting changed with only half a yes, and more than 70 commands that try to look harmless in plain words. Five full runs in a row without a miss, four of them on a Mac with twice as much to do as it has cores.
 - 19 proofs about the gate, about paths and about the wall, on the very text that macOS gets (`Tests/proofs.py`).
 - Every page of 1.1.0 photographed and compared, dot by dot, before and after the engine was rebuilt. Dragging was done by real mouse events in the app's own window.
 - Update accepts the real downloads of 1.0.0 and 1.0.6 from GitHub, and turns away what isn't signed by MacBridge.

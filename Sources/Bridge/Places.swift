@@ -94,6 +94,14 @@ public struct Places: Sendable {
             return opens && fold(at) != fold(said) ? nil : at
         }
     }
+    /// A folder line as somebody types it: "~/AI/[app]/[their name]". Nil when there's no such folder.
+    public static func line(_ typed: String, home: String = NSHomeDirectory()) -> String? {
+        var p = words(typed.trimmingCharacters(in: .whitespaces)); while p.count > 1, p.hasSuffix("/") { p.removeLast() }
+        guard p.hasPrefix("~/") || p.hasPrefix("/"), p.count > 2, Files.isFolder((p.hasPrefix("~/") ? home + p.dropFirst() : p).components(separatedBy: "/[")[0]) else { return nil }
+        return p.replacingOccurrences(of: "[their name]", with: "{agent}").replacingOccurrences(of: "[app]", with: "{app}")
+    }
+    /// The same line as the owner reads it.
+    public static func words(_ line: String) -> String { line.replacingOccurrences(of: "{agent}", with: "[their name]").replacingOccurrences(of: "{app}", with: "[app]") }
     /// What became of a folder in the owner's lists. A rule for a folder that was moved or renamed guards nothing any more, without anybody noticing.
     public enum Spot: Equatable, Sendable { case there, gone, shortcut(String) }
     public static func spot(_ path: String, home: String = NSHomeDirectory()) -> Spot {

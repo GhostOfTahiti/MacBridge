@@ -389,8 +389,7 @@ struct SetupPage: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Folders(title: "Agents work freely in", guards: false, add: "Add a folder", list: gate.settings.work) { l in var s = gate.settings; s.work = l; gate.change(s) }
                         Folders(title: "Always ask before a change in", add: "Guard a folder", list: gate.settings.guarded.map(\.path)) { l in
-                            var s = gate.settings; let was = s.guarded
-                            s.guarded = l.map { p in was.first { $0.path == p } ?? .init(path: p, label: "your \((p as NSString).lastPathComponent)") }; gate.change(s)
+                            var s = gate.settings; s.guarded = Settings.Guarded.list(l, from: s.guarded); gate.change(s)
                         }.padding(.top, 22)
                         Folders(title: "Only for developers", about: "MacBridge's own code and builds. Nobody else can even look, unless you give them the trump card.", add: "Close a folder", list: gate.settings.own ?? []) { l in var s = gate.settings; s.own = l; gate.change(s) }.padding(.top, 22)
                         trash.padding(.top, 22)
@@ -519,12 +518,10 @@ private struct Folders: View {
             if wrong { Text("There's no folder like that. Write [app] for one folder per app, and [their name] where each agent has its own.").small(Look.amber) }
         }
     }
-    private func shown(_ p: String) -> String { p.replacingOccurrences(of: "{agent}", with: "[their name]").replacingOccurrences(of: "{app}", with: "[app]") }
+    private func shown(_ p: String) -> String { Places.words(p) }
     private func keep() {
-        var p = typed.trimmingCharacters(in: .whitespaces); while p.count > 1, p.hasSuffix("/") { p.removeLast() }
-        let start = (p as NSString).expandingTildeInPath.components(separatedBy: "/[")[0]; var folder: ObjCBool = false
-        guard p.hasPrefix("~/") || p.hasPrefix("/"), p.count > 2, FileManager.default.fileExists(atPath: start, isDirectory: &folder), folder.boolValue else { wrong = true; return }
-        let new = p.replacingOccurrences(of: "[their name]", with: "{agent}").replacingOccurrences(of: "[app]", with: "{app}"), i = at ?? list.count; at = nil
+        guard let new = Places.line(typed) else { wrong = true; return }
+        let i = at ?? list.count; at = nil
         if i < list.count, list[i] == new { return }
         change { if i < $0.count { $0[i] = new } else { $0.append(new) } }
     }

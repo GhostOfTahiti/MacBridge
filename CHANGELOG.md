@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1, 24-12-2026
+- **Developers can do everything now, except see a secret.** An agent in your group Developers can ask to change MacBridge's own settings and the cards in your team. You read every line that goes and every line that comes. Then it takes **both**: your finger on the Mac, and after that your face on the phone. One without the other changes nothing.
+- Keys, phones, ways in and your address can't be changed that way, because your yes rests on them. They stay in Setup.
+- Nothing looks different.
+
 ## 1.1.0, 24-12-2026
 **Fixed**
 - **Click an app an agent is using, and it comes to the front.** MacBridge used to push it back, also when it was you. Now your click, Command-Tab, Dock, Spotlight and swipe always win.

@@ -71,15 +71,10 @@ extension Gate {
     public func giveTrump(_ id: Agent.ID, minutes: Double = Gate.trumpMinutes) async -> String? {
         guard let a = team.first(where: { $0.id == id }) else { return "That agent isn't here any more." }
         guard !shut else { return "Open the gate first." }
-        guard !phones.isEmpty, settings.address != nil else { return "It also needs your face on your phone. Add your phone in Setup first." }
-        guard reached else { return "Your phone can't reach this Mac right now. Look at the address in Setup." }
-        if let t = trump { answer(t, .stopped) }
+        if let noFace { return noFace }
         let what = "It gets into MacBridge's own folders, like a developer."
-        let ask = Ask(id: "trump-\(newNumber())", agent: a.name, title: "hold your trump card for an hour", quote: what, note: "You just gave it on your Mac. It ends by itself.", why: "", full: what, there: true, made: time.now(), until: time.now().addingTimeInterval(Ask.patience))
-        trump = ask; buzz(ask)
-        let watching = Task { await watch(ask) }; defer { watching.cancel() }
-        if ask.answer == nil { await withCheckedContinuation { ask.waiting.append($0) } }
-        guard ask.answer == .yes, !shut, let now = team.first(where: { $0.id == id }), !now.resting else { return ask.answer == .late ? "Your phone didn't answer in time." : ask.answer == .no ? "You said no on your phone." : "It was cancelled." }
+        let said = await face(a.name, title: "hold your trump card for an hour", quote: what, note: "You just gave it on your Mac. It ends by itself.", why: "", full: what)
+        guard said == .yes, !shut, let now = team.first(where: { $0.id == id }), !now.resting else { return said == .late ? "Your phone didn't answer in time." : said == .no ? "You said no on your phone." : "It was cancelled." }
         let held = Held(name: a.name, until: time.now().addingTimeInterval(minutes * 60))
         trumps[id] = held; done(a.name, "got your trump card", "For \(Int(minutes)) minutes. You said yes with Touch ID and with Face ID.")
         Task { await time.wait(minutes * 60); if self.trumps[id] == held { self.endTrump(id) } }

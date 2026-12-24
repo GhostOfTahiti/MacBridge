@@ -1,7 +1,7 @@
 import Foundation
 
 /// For agents that work on MacBridge itself. The owner puts them in the group Developers and says yes once with Touch ID, or hands one the trump card for an hour.
-/// It shows what MacBridge is doing. It never shows a key, and nothing here lets an agent do more: that stays with the owner.
+/// It shows what MacBridge is doing, and never a key. `change` is the only thing here that can let an agent do more, and it takes the owner's finger and face (Change.swift).
 extension Toolbox {
     func workshop(_ a: JSON, _ c: Caller, _ maker: Maker) async throws -> [Content] {
         try await c.gate.enter(c.me, maker, c)
@@ -20,7 +20,8 @@ extension Toolbox {
             try await c.commit { var s = gate.settings; s.own = all; gate.change(s) }
             await gate.done(c.name, "kept MacBridge's folders for developers", all.joined(separator: "\n"))
             return [.text("Only developers can go there now: \(all.joined(separator: ", "))")]
-        default: throw Refusal("`what` is status, history, crashes or own.")
+        case "change": return [.text(try await change(a, c))]
+        default: throw Refusal("`what` is status, history, crashes, own or change.")
         }
         await gate.done(c.name, "checked how MacBridge is doing")
         return [.text(say)]

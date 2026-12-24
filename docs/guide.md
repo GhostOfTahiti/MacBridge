@@ -21,7 +21,7 @@ You need an Apple silicon Mac with macOS 26 or later, and Touch ID.
 
 **Your folders.** In **Setup**, press **Add a folder** for every place your agents may work freely, and **Guard a folder** for the ones that should always ask. You can also type a path: `[their name]` stands for each agent's own folder, and `[app]` for one folder per AI app, as in `~/Work/[app]/[their name]`. Setup says when a folder in your lists has moved. Replaced and deleted files go to the Trash, where MacBridge clears its own things after 30 days, or to a folder you pick.
 
-**Your team.** Drag people and groups to where you want them. Put agents that work on MacBridge itself in a group called **Developers**: they need one Touch ID, and nobody else gets into the folders under **Only for developers** in Setup. For an hour, the **trump card** on an agent's card lets it in too. That takes your finger on the Mac and then Face ID on your phone.
+**Your team.** Drag people and groups to where you want them. Put agents that work on MacBridge itself in a group called **Developers**: they need one Touch ID, and nobody else gets into the folders under **Only for developers** in Setup. They can also ask to change MacBridge's settings, with your finger on the Mac and Face ID on your phone for each change. For an hour, the **trump card** on an agent's card lets it in too. That takes your finger on the Mac and then Face ID on your phone.
 
 **Updating.** Setup says when there's a newer version. Press **Update** and touch the sensor. Your team, folders and history stay. You can also download it and open it.
 
@@ -168,6 +168,7 @@ It's Swift, with no outside packages. The address is one JavaScript file and one
 Sources/Bridge      the engine, no windows
   Door, Connect     how agents get in: a private socket and a small helper
   Workshop          what developers of MacBridge may see, and who counts as one
+  Change            what they may change, with the finger and the face together
   Identity          which app is really calling
   Gate              the team, open or shut, requests, history
   Places            where an agent may read and write

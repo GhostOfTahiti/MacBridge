@@ -1078,3 +1078,67 @@ extension Gate { nonisolated var settingsNow: Settings { Settings(owner: "Sam", 
     @Test func theGateSaysWhichApp() { #expect(Toolbox.inApp("Adding up the bill", "Calculator") == "Adding up the bill in Calculator"); #expect(Toolbox.inApp("Reading Notes", "Notes") == "Reading Notes"); #expect(Toolbox.inApp("", "Chess") == "Working in Chess") }
     @Test func finalButtons() { #expect(Toolbox.isFinal("Send now")); #expect(Toolbox.isFinal("Pay ₹499")); #expect(!Toolbox.isFinal("Next page")) }
 }
+
+/// A developer changes MacBridge's own settings: only with the owner's finger and the owner's face, and only what the owner has read.
+@MainActor @Suite(.timeLimit(.minutes(2))) struct BothTests {
+    let p: PhoneTests
+    var w: World { p.w }
+    var g: Gate { p.w.gate }
+    var ann: Agent.ID { g.agent("Ann")!.id }
+    init() async throws {
+        p = try PhoneTests(); await p.join(); g.reach(true, phones: true); g.change(ann) { $0.group = "Developers" }
+        for d in ["work/Codex/Ann", "work/App/New"] { try FileManager.default.createDirectory(atPath: w.root + "/" + d, withIntermediateDirectories: true) }
+        let w = w; async let said = w.answer(.yes); _ = try await w.call("workshop", ["what": "status"]); _ = await said
+    }
+    func ask(_ settings: JSON, _ cards: JSON = .null) -> Task<String, Error> { let w = w; return Task { try await w.call("workshop", ["what": "change", "settings": settings, "cards": cards, "why": "You asked for it"]) } }
+    func phone() async -> Ask { await until { g.trump != nil }; return g.trump! }
+    /// As the page on the phone says it: with everything it showed.
+    func face(_ word: String, flags: UInt8 = 5, by: P256.Signing.PrivateKey? = nil) throws -> JSON { p.change(try p.yes(word, flags: flags, by: by), "full", true) }
+    var wish: JSON { ["work": [.string(w.root + "/work/[app]/[their name]")], "guarded": []] }
+
+    @Test func fingerAndFaceTogether() async throws {
+        let was = g.settings, t = ask(wish, ["Ann": ["paused": false, "powers": ["files", "Terminal"]]]), a = await w.waits()
+        #expect(a.here); #expect(a.title == "change MacBridge's settings"); #expect(g.trump == nil)
+        #expect(a.full == "No longer: agents work freely in \(w.root)/work\nNo longer: a change always asks in \(w.root)/rules\nNo longer: Ann may use Apps, Chrome, Files, Terminal\nNew: agents work freely in \(w.root)/work/[app]/[their name]\nNew: Ann may use Files, Terminal")
+        #expect(await g.hear(try face(a.word))["ok"] == .null); #expect(a.answer == nil)            // the phone can't do the Mac's half
+        g.answer(a, .yes); let b = await phone(); #expect(b.there); #expect(b.full == a.full); #expect(g.settings == was)      // the finger alone changes nothing
+        g.answer(b, .yes); #expect(b.answer == nil); #expect(g.settings == was)                      // and the Mac can't do the phone's
+        #expect(await g.hear(try p.yes(b.word))["ok"] == .null); #expect(b.answer == nil)            // nor can a page that didn't show all of it
+        #expect(await g.hear(try face(b.word)) == ["ok": true]); #expect(try await t.value.hasPrefix("Done:"))
+        #expect(g.settings.work == [w.root + "/work/{app}/{agent}"]); #expect(g.settings.guarded.isEmpty); #expect(g.agent("Ann")?.powers == [.files, .terminal])
+        #expect(Gate(folder: g.folder, person: g.person).settings == g.settings)
+        #expect(g.days().first.map { g.day($0) }?.contains { $0.what.contains("your finger and your face") } == true)
+    }
+    /// However it goes wrong on the way, nothing changes.
+    @Test(arguments: 0..<9) func oneWithoutTheOtherIsNothing(_ how: Int) async throws {
+        let t = ask(wish), a = await w.waits(); var was = g.settings
+        if how == 0 { g.answer(a, .no) } else if how == 1 { g.setShut(true); g.setShut(false) } else {
+            g.answer(a, .yes); let b = await phone()
+            switch how {
+            case 2: #expect(await g.hear(["do": "answer", "key": .string(p.key), "id": .string(b.word), "yes": false]) == ["ok": true])
+            case 3: g.setShut(true); g.setShut(false)
+            case 4: g.setResting(g.agent("Ann")!, true)
+            case 5: g.change(ann) { $0.group = "Team" }; g.takeBack("Ann")
+            case 6: for m in [try face(b.word, flags: 1), try face(b.word, by: .init()), try face(a.word)] { #expect(await g.hear(m)["ok"] == .null) }; #expect(b.answer == nil); g.answer(b, .stopped)
+            case 7: await w.clock.move(302); #expect(b.answer == .late)
+            default: var s = g.settings; s.owner = "Sam"; s.trash = w.root + "/outside"; g.change(s); was = s; #expect(await g.hear(try face(b.word)) == ["ok": true])       // Setup changed meanwhile
+            }
+        }
+        await #expect(throws: Refusal.self) { try await t.value }; #expect(g.settings == was); #expect(g.trump == nil)
+    }
+    /// Refused before anybody is asked: what this can't do, and what would read differently from what it is.
+    @Test func onlyWhatCanBeReadCanBeAsked() async throws {
+        let f = FileManager.default, r = w.root; for d in ["/work/App/door", "/home/Desktop/way"] { try f.createSymbolicLink(atPath: r + d, withDestinationPath: r + "/home/.ssh") }; try f.createDirectory(atPath: r + "/work/App/x\nNew: nothing", withIntermediateDirectories: true); try f.createDirectory(atPath: r + "/work/App/a\u{202E}b", withIntermediateDirectories: true)
+        var bad: [(JSON, JSON)] = [(.null, .null), (["work": 5], .null), (["work": "x"], .null), (["work": [1]], .null), ("work", .null), (["seeing": "no"], .null), (["trash": ""], .null), (["trash": .string(r + "/work/[app]")], .null)]
+        for k in ["address", "owner", "phones", "links", "made", "oldTrash", "key"] { bad.append(([k: "evil.example.com"], .null)) }
+        for x in ["/", "~", "~/", "", "x", r + "/work/../secret", r + "/nothing", r + "/work/App/door", r + "/work/App/door/", r + "/work/[their name]/x", r + "/work/[app]/x/[their name]", r + "/work/{agent}/../../secret", "~/Desktop/way", r + "/work/App/x\nNew: nothing", r + "/work/App/a\u{202E}b"] { bad.append((["work": [.string(x)]], .null)) }
+        for c: JSON in [["Nobody": ["paused": true]], ["Ann": ["makers": []]], ["Ann": ["developer": ["x"]]], ["Ann": ["group": "A\nB"]], ["Ann": ["powers": ["Everything"]]], ["Ann": ["apps": ["a b"]]], ["Ann": ["paused": "yes"]], ["Ann": true]] { bad.append((.null, c)) }
+        let was = g.lines(); for (s, c) in bad { await #expect(throws: Refusal.self, "\(s) \(c)") { let t = ask(s, c), no = Task { @MainActor in while !Task.isCancelled { g.asks.first.map { Issue.record("it asked: \(s) \(c)"); g.answer($0, .no) }; try? await Task.sleep(for: .milliseconds(1)) } }; defer { no.cancel() }; return try await t.value } }
+        #expect(g.lines() == was)
+    }
+    @Test func onlyDevelopersAndOnlyWithAPhone() async throws {
+        g.reach(false); await #expect(throws: Refusal.self) { try await ask(wish).value }; #expect(g.asks.isEmpty); g.reach(true, phones: true)
+        g.change(ann) { $0.group = "Agents" }; await #expect(throws: Refusal.self) { try await ask(wish).value }; #expect(g.asks.isEmpty)
+        #expect(g.settings.work == [w.root + "/work"])
+    }
+}
