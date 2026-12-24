@@ -10,7 +10,7 @@ cd "$here"; mkdir -p "$out"
 old=/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk
 [[ "$(xcode-select -p)" == /Library/Developer/CommandLineTools && -d "$old" ]] && export SDKROOT="$old"
 swift=(--scratch-path "$out/swift" --cache-path "$out/swift-cache")
-if [[ "${1:-}" == test ]]; then swift test $swift || { [[ -z "${CI:-}" ]] || { sleep 15; python3 scripts/crashed.py }; exit 1 }; fi
+[[ "${1:-}" == test ]] && swift test $swift
 swift build -c release $swift
 bin="$(swift build -c release $swift --show-bin-path)"
 

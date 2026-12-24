@@ -23,6 +23,14 @@ func until(isolation: isolated (any Actor)? = #isolation, line: Int = #line, _ s
     while !(try await so()) { do { try await Task.sleep(for: .milliseconds(1)) } catch { Issue.record("Line \(line) waited for something that never came"); return } }
 }
 
+/// GitHub's Mac keeps no crash reports. There, a test that crashes says itself where it was.
+let sayWhereItCrashed: Void = {
+    guard ProcessInfo.processInfo.environment["CI"] != nil else { return }
+    for s in [SIGTRAP, SIGILL, SIGSEGV, SIGBUS, SIGABRT] { signal(s) { s in
+        signal(s, SIG_DFL); FileHandle.standardError.write(Data("\nCRASHED \(s)\n\(Thread.callStackSymbols.map { "at \($0)" }.joined(separator: "\n"))\nCRASHED\n".utf8)); raise(s)
+    } }
+}()
+
 /// A pretend Mac: a project, a guarded rules folder, a secret and a trash.
 struct World {
     let root: String, gate: Gate, clock: PretendTime; var box: Toolbox
@@ -30,6 +38,7 @@ struct World {
     var project: String { root + "/work/App" }
 
     @MainActor init(powers: Set<Power> = Set(Power.allCases)) throws {
+        sayWhereItCrashed
         let t = (ProcessInfo.processInfo.environment["MACBRIDGE_TESTS"] ?? NSHomeDirectory() + "/Library/Caches/MacBridge-tests") + "/\(UUID().uuidString)"   // not a temporary folder: those are open to every command
         for d in ["work/App/Sources", "rules", "secret", "outside", "trash", "support", "home/Desktop", "home/Library", "home/.ssh"] { try FileManager.default.createDirectory(atPath: t + "/" + d, withIntermediateDirectories: true) }
         let real = realpath(t, nil)!; root = String(cString: real); free(real)
