@@ -228,8 +228,10 @@ struct TeamPage: View {
     /// A folder or a few pictures at once. The file names say who's who.
     private func addPhotos() {
         let o = NSOpenPanel(); o.canChooseDirectories = true; o.allowsMultipleSelection = true; o.allowedContentTypes = [.image]; o.prompt = "Add"; o.message = "Pick a folder of pictures named after your agents, such as ada.png"
-        guard o.runModal() == .OK else { return }
-        let files = o.urls.flatMap { u in u.hasDirectoryPath ? ((try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []) : [u] }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        o.pick(addPhotos)
+    }
+    private func addPhotos(_ picked: [URL]) {
+        let files = picked.flatMap { u in u.hasDirectoryPath ? ((try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []) : [u] }.sorted { $0.lastPathComponent < $1.lastPathComponent }
         said = "Adding…"
         Task {
             try? await Task.sleep(for: .milliseconds(50))      // so "Adding…" shows first
@@ -347,7 +349,7 @@ struct AgentCard: View {
     }
     private func choose() {
         let p = NSOpenPanel(); p.allowedContentTypes = [.image]
-        if p.runModal() == .OK, let u = p.url, let i = NSImage(contentsOf: u) { _ = set(i) }
+        p.pick { u in if let i = u.first.flatMap(NSImage.init(contentsOf:)) { _ = set(i) } }
     }
     private func set(_ i: NSImage) -> Bool { guard let n = Photos.keep(i, gate) else { return false }; agent.photo = n; return true }
     private func appName(_ id: String) -> String? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)?.deletingPathExtension().lastPathComponent }
@@ -409,7 +411,7 @@ struct SetupPage: View {
                 if !gate.settings.usesMacTrash { Button("Use the Trash") { move(Bridge.Settings.macTrash) }.buttonStyle(Link()) }
                 Button("Pick a folder") {
                     let o = NSOpenPanel(); o.canChooseDirectories = true; o.canChooseFiles = false; o.canCreateDirectories = true
-                    if o.runModal() == .OK, let u = o.url { move((u.path as NSString).abbreviatingWithTildeInPath) }
+                    o.pick { u in if let u = u.first { move((u.path as NSString).abbreviatingWithTildeInPath) } }
                 }.buttonStyle(Link(color: Look.soft))
             }
             Text("MacBridge clears what it put there after 30 days. Everything else stays.").small()
@@ -506,7 +508,7 @@ private struct Folders: View {
             HStack(spacing: 20) {
                 Button(add) {
                     let o = NSOpenPanel(); o.canChooseDirectories = true; o.canChooseFiles = false
-                    if o.runModal() == .OK, let u = o.url { change { $0.append((u.path as NSString).abbreviatingWithTildeInPath) } }
+                    o.pick { u in if let u = u.first { change { $0.append((u.path as NSString).abbreviatingWithTildeInPath) } } }
                 }.buttonStyle(Link())
                 if at == nil { Button("Type it") { typed = "~/"; wrong = false; at = list.count }.buttonStyle(Link()) }
             }

@@ -165,3 +165,12 @@ extension Gate {
     func face(_ name: String) -> Agent { agent(name) ?? Agent(name: name, role: "", group: "", color: "#F0AE55") }
 }
 func clock(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
+extension NSOpenPanel {
+    /// macOS's window for picking a file, held by the window it was asked from. On its own it could open out of sight, and then MacBridge waited for it and took no click any more.
+    func pick(_ then: @escaping @MainActor ([URL]) -> Void) {
+        let done = { @MainActor [self] (r: NSApplication.ModalResponse) in orderOut(nil); if r == .OK { let u = urls; DispatchQueue.main.async { then(u) } } }
+        guard var w = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.styleMask.contains(.titled) }) else { return begin(completionHandler: done) }
+        while let s = w.attachedSheet { w = s }
+        beginSheetModal(for: w, completionHandler: done)
+    }
+}
