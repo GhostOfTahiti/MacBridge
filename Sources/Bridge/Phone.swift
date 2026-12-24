@@ -15,21 +15,21 @@ public struct Pairing: Sendable, Equatable { public let code: String, until: Dat
 
 extension Gate {
     /// Lets one new phone ask to join for ten minutes, or stops that.
-    public func expectPhone(_ on: Bool) { pairing = on ? Pairing(code: String(format: "%06d", Int.random(in: 0..<1_000_000)), until: .now.addingTimeInterval(600)) : nil; onOutside?(false) }
+    public func expectPhone(_ on: Bool) { pairing = on ? Pairing(code: String(format: "%06d", Int.random(in: 0..<1_000_000)), until: time.now().addingTimeInterval(600)) : nil; onOutside?(false) }
     public func remove(_ p: Phone) { phones.removeAll { $0.id == p.id }; save(); onOutside?(false) }
 
-    /// Everything a phone can say. It can see requests and answer them, and nothing else.
+    /// Everything a phone can say. It can see requests and answer them, see who's working, and shut the gate. It can't open it.
     func hear(_ m: JSON) async -> JSON {
         guard let address = settings.address else { return ["out": true] }
         if let code = m["code"].string {
-            guard var p = pairing, p.until > .now else { return ["no": "Press Add a phone on your Mac again."] }
+            guard var p = pairing, p.until > time.now() else { return ["no": "Press Add a phone on your Mac again."] }
             guard code == p.code else { p.tries += 1; if p.tries < 5 { pairing = p } else { expectPhone(false) }; return ["no": "That isn't the code on your Mac."] }
             if m["do"].string == "hello" { return ["push": .string(Push.key(folder) ?? ""), "challenge": .string(Ask.word())] }
             guard let key = m["key"].string, key.count >= 43, let passkey = Data(web: m["public"].string), (try? P256.Signing.PublicKey(derRepresentation: passkey)) != nil else { return ["no": "This phone's key can't be used."] }
             let name = Plain.clean(m["name"].string ?? "Phone", 20)
             guard !shut else { return ["no": "Open the gate on your Mac first."] }
-            guard await ask(name, title: "answer for you", quote: "See every request, and say yes with Face ID", note: "Only allow this for the phone in your hand.", why: "", here: true) == .yes, pairing != nil else { return ["no": "It was turned away on your Mac."] }
-            let new = Phone(id: Phone.mark(key), name: name, made: .now, passkey: passkey, place: Push.Place(m["push"]))
+            guard await ask(name, title: "answer for you", quote: "See every request, and say yes with Face ID", note: "Only allow this for the phone in your hand.", why: "", here: true, lasts: Ask.short) == .yes, pairing != nil else { return ["no": "It was turned away on your Mac."] }
+            let new = Phone(id: Phone.mark(key), name: name, made: time.now(), passkey: passkey, place: Push.Place(m["push"]))
             pairing = nil; phones.append(new); save(); onOutside?(false)
             Task { await self.tell(new, "You're set", "This is how requests will reach you.") }
             return ["yes": true]
@@ -38,10 +38,13 @@ extension Gate {
         switch m["do"].string {
         case "list":
             // A page that can't show all of a request yet says so by not asking for it. Then the yes has to come from the Mac.
-            return ["shut": .bool(shut), "push": .string(Push.key(folder) ?? ""), "asks": .array(asks.enumerated().map { i, a in
+            return ["shut": .bool(shut), "push": .string(Push.key(folder) ?? ""), "team": .array(here()), "asks": .array(((trump.map { [$0] } ?? []) + asks).enumerated().map { i, a in
                 let who = agent(a.agent), new = m["full"].bool == true
-                return ["full": .string(new && i == 0 ? a.full : ""), "id": .string(a.word), "agent": .string(a.agent), "color": .string(who?.color ?? "#F0AE55"), "title": .string(a.title), "quote": .string(a.quote), "note": .string(a.note), "why": .string(a.why), "here": .bool(a.here || a.isLong && !new), "until": a.until.map { .number(($0.timeIntervalSince1970 * 1000).rounded()) } ?? .null]
+                return ["full": .string(new && i == 0 ? a.full : ""), "id": .string(a.word), "agent": .string(a.agent), "color": .string(who?.color ?? "#F0AE55"), "title": .string(a.title), "quote": .string(a.quote), "plain": .string(a.plain), "note": .string(a.note), "why": .string(a.why), "here": .bool(a.here || a.isLong && !new), "until": a.until.map { .number(($0.timeIntervalSince1970 * 1000).rounded()) } ?? .null]
             })]
+        case "shut":
+            if !shut { setShut(true); done("MacBridge", "shut the gate from your \(phones[i].name)") }
+            return ["ok": true]
         case "push":
             if let p = Push.Place(m["push"]), p != phones[i].place { phones[i].place = p; save() }
             return ["ok": true]
@@ -49,13 +52,21 @@ extension Gate {
             guard let f = agent(m["agent"].string ?? "")?.photo, let d = FileManager.default.contents(atPath: folder + "/Photos/" + (f as NSString).lastPathComponent), d.count < 1_000_000 else { return [:] }
             return ["face": .string("data:image/jpeg;base64," + d.base64EncodedString())]
         case "answer":
-            guard let a = asks.first(where: { $0.word == m["id"].string }) else { return shut ? ["no": "The gate is shut, so nothing was allowed."] : ["late": true, "no": "It was answered on your Mac, or it ran out of time."] }
+            guard let a = ((trump.map { [$0] } ?? []) + asks).first(where: { $0.word == m["id"].string }) else { return shut ? ["no": "The gate is shut, so nothing was allowed."] : ["late": true, "no": "It was answered on your Mac, or it ran out of time."] }
             let yes = m["yes"].bool == true
             guard !yes || !a.here && phones[i].signed(m, a.word, address) else { return ["no": "Face ID didn't check out, so nothing was allowed."] }
             guard !yes || !a.isLong || m["full"].bool == true else { return ["no": "This page can't show all of it. Say yes on your Mac."] }
-            answer(a, yes ? .yes : .no); done(a.agent, "got your \(yes ? "yes" : "no") from your \(phones[i].name)", "To \(a.title)\n\(a.quote)")
+            answer(a, yes ? .yes : .no, phone: true); done(a.agent, "got your \(yes ? "yes" : "no") from your \(phones[i].name)", "To \(a.title)\n\(a.quote)")
             return ["ok": true]
         default: return ["out": true]
+        }
+    }
+
+    /// The agents that have a way in, as the phone shows them: who works now first, then who was here last.
+    private func here() -> [JSON] {
+        team.filter { !$0.makers.isEmpty }.map { ($0, working[$0.name]) }.sorted { ($0.1?.last ?? .distantPast) > ($1.1?.last ?? .distantPast) }.prefix(12).map { a, w in
+            let busy = !a.resting && w.map { $0.last > time.now().addingTimeInterval(-900) } == true
+            return ["agent": .string(a.name), "color": .string(a.color), "busy": .bool(busy), "photo": .string(a.photo ?? ""), "doing": .string(a.resting ? "Paused by you" : busy ? w?.doing ?? "" : "Not here right now")]
         }
     }
 
@@ -67,8 +78,8 @@ extension Gate {
         a.buzzed = true; toBuzz.append(a)
         guard toBuzz.count == 1 else { return }
         Task {
-            try? await Task.sleep(for: .seconds(max(1, lastBuzz.timeIntervalSinceNow + 20)))
-            let new = toBuzz.filter { $0.answer == nil }; toBuzz = []; lastBuzz = .now
+            await time.wait(max(1, 20 - time.now().timeIntervalSince(lastBuzz)))
+            let new = toBuzz.filter { $0.answer == nil }; toBuzz = []; lastBuzz = time.now()
             guard let one = new.first else { return }
             let names = new.reduce(into: [String]()) { if !$0.contains($1.agent) { $0.append($1.agent) } }
             for p in phones {
@@ -87,7 +98,7 @@ extension Gate {
 }
 
 extension Phone {
-    static func mark(_ key: String) -> String { SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined() }
+    static func mark(_ key: String) -> String { Proof.print(Data(key.utf8)) }
 
     /// True only for a fresh yes from this phone, given with Face ID or a fingerprint, on this address, to this very request.
     func signed(_ m: JSON, _ word: String, _ address: String) -> Bool {

@@ -7,7 +7,7 @@ public enum Home {
     public static func isRight(_ app: String, home: String = NSHomeDirectory()) -> Bool {
         !app.hasSuffix(".app") || ["/Applications/", home + "/Applications/"].contains { app.hasPrefix($0) }
     }
-    public static func version(_ app: String) -> String? { Bundle(path: app)?.infoDictionary?["CFBundleShortVersionString"] as? String }
+    public static func version(_ app: String) -> String? { (NSDictionary(contentsOfFile: app + "/Contents/Info.plist"))?["CFBundleShortVersionString"] as? String }     // read fresh every time
 
     /// What to do with a copy that was opened from somewhere else. The same or a newer version is never replaced.
     public enum Step: Equatable { case move, replace(String), open(String) }

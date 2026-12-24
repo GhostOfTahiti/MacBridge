@@ -59,7 +59,7 @@ You know the routine. Upload the file. Paste the error. Download the new copy. D
 <tr>
 <td width="50%" valign="top">
 <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/cards/safe-still.svg"><img src="docs/cards/safe.svg" width="100%" alt="An agent deletes a file. It lands in the trash folder, and the owner puts it back."></picture>
-<br><b>Changed your mind?</b> Whatever an agent deletes or replaces waits in your trash folder, ready to put back.
+<br><b>Changed your mind?</b> Whatever an agent deletes or replaces waits in the Trash for 30 days, ready to put back.
 </td>
 <td width="50%" valign="top">
 <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/cards/wall-still.svg"><img src="docs/cards/wall.svg" width="100%" alt="Ada tries to leave its project for the Documents folder. The wall stops it, and it carries on inside."></picture>
@@ -78,7 +78,7 @@ Who's here, what they're doing, and the last hour of work as light on the water.
 
 <table>
 <tr>
-<td width="56%" valign="top"><img src="docs/team.png" width="100%" alt="The Team page: seven agents, each with a coloured ring, a job, and whether they have a way in."><br><b>Your team.</b> Give every agent a name, a job and a photo.</td>
+<td width="56%" valign="top"><img src="docs/team.png" width="100%" alt="The Team page: seven agents in three groups, each with a coloured ring, the AI behind it, and whether it has a way in."><br><b>Your team.</b> Give every agent a name, a group and a photo.</td>
 <td width="44%" valign="top"><img src="docs/ask.png" width="100%" alt="A request: Ada wants to change your Agents rules. Touch to allow, or press Don't allow."><br><b>Your call.</b> Agents work freely in your folders. Only risky things ask first, in plain words.</td>
 </tr>
 </table>
@@ -87,7 +87,7 @@ Who's here, what they're doing, and the last hour of work as light on the water.
 
 | In your browser | On your Mac |
 |---|---|
-| ChatGPT, Claude, Grok | Codex, Claude, Cursor |
+| ChatGPT, Claude, Grok | Codex, Claude, Antigravity |
 | Any AI that can add its own MCP server | Any app that speaks MCP |
 
 One app for all of them. Switch AIs whenever you like, and your Mac stays set up.
@@ -127,13 +127,13 @@ Their desktop apps can work on your computer, each for its own AI. MacBridge bri
 <details>
 <summary><b>What if I'm away from my Mac?</b></summary>
 <br>
-Your agents carry on. If something risky comes up, your phone buzzes and you say yes with your face or finger. <a href="docs/guide.md#say-yes-from-your-phone">Add your phone</a>.
+Your agents carry on. If something risky comes up, your phone buzzes and you say yes with your face or finger. You also see who's working, and can shut the gate from there. <a href="docs/guide.md#say-yes-from-your-phone">Add your phone</a>.
 </details>
 
 <details>
 <summary><b>Can I stop everything at once?</b></summary>
 <br>
-Press <b>Shut the gate</b>. Every agent stops until you open it again.
+Press <b>Shut the gate</b>, on your Mac or your phone. Every agent stops until you open it again.
 </details>
 
 ## Join in

@@ -22,11 +22,17 @@
   .face { border: 4px solid var(--ring) } .face img { border-radius: 50%; object-fit: cover } .face span { border-radius: 50%; background: #1b1629; color: var(--ring); font-weight: 500 }
   /* A request keeps the picture small, so there's room to read what it's about. */
   .face { width: 124px; height: 124px } .face img, .face span { width: 104px; height: 104px } .face span { font-size: 46px; line-height: 102px }
+  /* Who's working, with big pictures, like the people in a group chat. The others wait below, small. */
+  .crew { display: none; flex: none; width: 100%; max-width: 460px; margin-bottom: 24px; gap: 22px 14px; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); justify-items: center } .crew.on { display: grid } .crew.on ~ .sky, .crew.on ~ .water { display: none }
+  .who { display: grid; justify-items: center; align-content: start; max-width: 100%; min-width: 0 } .who .pic { position: relative; width: var(--size, 138px); height: var(--size, 138px); border-radius: 50%; border: 4px solid var(--ring); padding: 5px } .who img, .who .pic span { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; background: #1b1629 } .who .pic span { display: grid; place-content: center; color: var(--ring); font-weight: 500; font-size: calc(var(--size, 138px) * .4) }
+  .who b { font-weight: 600; font-size: 19px; margin-top: 10px } .who small { color: #b3acc6; font-size: 15px; line-height: 1.35; max-width: 11em; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical }
+  .crew[data-n="1"] { --size: 216px } .crew[data-n="2"] { --size: 150px } .crew[data-n="many"] { --size: 96px; grid-template-columns: repeat(3, 1fr) } .crew[data-n="many"] small { display: none } .crew[data-n="many"] b { font-size: 16px }
+  .rest { display: none; flex: none; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 26px; --size: 58px } .rest.on { display: flex } .rest .pic { border-width: 2px; padding: 3px; opacity: .5 } .rest b { font-size: 13px; font-weight: 500; margin-top: 5px; color: #948daa }
   .water { flex: none; width: 176px; margin: 12px 0 24px; display: grid; justify-items: center; gap: 7px } .water i { height: 4px; border-radius: 4px; background: #8766da; animation: drift 2.8s ease-in-out infinite alternate } .water i:nth-child(even) { animation-direction: alternate-reverse }
   .water i:nth-child(1) { width: 78px; background: #d9cbff } .water i:nth-child(2) { width: 138px; background: #a588f0 } .water i:nth-child(3) { width: 104px } .water i:nth-child(4) { width: 160px; background: #4d3391 }
   @keyframes drift { to { transform: scaleX(.76) } }
   h1 { font-size: 28px; font-weight: 600; line-height: 1.18; letter-spacing: -.015em; text-wrap: balance; max-width: 13em } h1 + p { color: #b3acc6; margin-top: 9px; max-width: 24em; text-wrap: balance } p:empty, .facts:empty, ol:empty { display: none }
-  .facts { align-self: stretch; max-width: 460px; width: 100%; margin: 20px auto 0; padding: 14px 18px; border-radius: 16px; background: #15111f; text-align: left } .facts b { display: block; font-weight: 600; overflow-wrap: anywhere } .facts span { color: #b3acc6; font-size: 15.5px }
+  .facts { align-self: stretch; max-width: 460px; width: 100%; margin: 20px auto 0; padding: 14px 18px; border-radius: 16px; background: #15111f; text-align: left } .facts b { display: block; font-weight: 600; overflow-wrap: anywhere } .facts span { color: #b3acc6; font-size: 15.5px } .facts u { display: block; text-decoration: none; color: #cdbbff; font-size: 15.5px; margin-top: 8px }
   .why { color: #b3acc6; font-size: 16px; margin-top: 14px; max-width: 26em }
   ol { list-style: none; counter-reset: n; padding: 0; margin: 24px auto 0; display: grid; gap: 12px; text-align: left; max-width: 340px } li { counter-increment: n; display: grid; grid-template-columns: 34px 1fr; align-items: center; min-height: 34px } li::before { content: counter(n); width: 34px; height: 34px; border-radius: 50%; background: #e4d9ff; color: #1a0b38; font-weight: 700; font-size: 16px; display: grid; place-content: center } li div { padding-left: 14px }
   footer { flex: none; width: 100%; max-width: 460px; margin: 0 auto; display: grid; gap: 11px; padding-top: 16px } footer p { text-align: center; color: #f0ae55; font-size: 15.5px; font-variant-numeric: tabular-nums; margin-bottom: 3px }
@@ -38,7 +44,7 @@
   @media (prefers-reduced-motion: reduce) { * { animation: none !important } }
 </style>
 <body>
-<main><div class="sky moon"><img src="/phone-gate.png" alt=""><i class="bar"></i></div><div class="water"><i></i><i></i><i></i><i></i></div><h1 aria-live="polite"></h1><p></p><div class="facts"></div><p class="why"></p><ol></ol></main>
+<main><div class="crew"></div><div class="sky moon"><img src="/phone-gate.png" alt=""><i class="bar"></i></div><div class="water"><i></i><i></i><i></i><i></i></div><h1 aria-live="polite"></h1><p></p><div class="facts"></div><p class="why"></p><ol></ol><div class="rest"></div></main>
 <footer></footer>
 <script nonce="NONCE">
 const $ = (q) => document.querySelector(q), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -47,13 +53,15 @@ const raw = (s) => Uint8Array.from(atob(s.replaceAll("-", "+").replaceAll("_", "
 const agent = navigator.userAgent, apple = /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
 const name = /iPad/.test(agent) || (apple && /Macintosh/.test(agent)) ? "iPad" : apple ? "iPhone" : /Android/.test(agent) ? "Android phone" : "Phone", face = apple ? "Face ID" : "your fingerprint";
 const installed = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+const faces = {};
 let me = null; try { me = JSON.parse(localStorage.getItem("macbridge")); } catch {}
 
 /** Says something to the Mac. `gone` means it can't be reached. */
 async function tell(m) { try { return await (await fetch("/phone", { method: "POST", body: JSON.stringify(m) })).json(); } catch { return { gone: true }; } }
 
 /** Draws one screen. A button is [words, what it does, "main"]. */
-function show({ who, picture, ring, moon = "", title, words = "", quote, note = "", why = "", steps = [], more = "", buttons = [], field, yes }) {
+function show({ who, picture, ring, moon = "", title, words = "", quote, note = "", why = "", steps = [], more = "", buttons = [], field, yes, crew = [], rest = [] }) {
+  people($(".crew"), crew); people($(".rest"), rest); $(".crew").dataset.n = crew.length > 4 ? "many" : crew.length;
   const main = $("main"), sky = $(".sky"), gate = document.createElement("img"), bar = document.createElement("i");
   gate.alt = ""; bar.className = "bar"; sky.className = who ? "sky face" : `sky moon ${moon}`; sky.style.setProperty("--ring", ring ?? "");
   if (who && !picture) { const s = document.createElement("span"); s.textContent = who[0].toUpperCase(); sky.replaceChildren(s); } else { gate.src = who ? picture : "/phone-gate.png"; sky.replaceChildren(gate, bar); }
@@ -64,6 +72,20 @@ function show({ who, picture, ring, moon = "", title, words = "", quote, note = 
   for (const [label, act, kind] of buttons) { const b = document.createElement("button"); b.textContent = label; b.className = kind ?? ""; b.onclick = async () => { document.querySelectorAll("button").forEach((x) => (x.disabled = true)); try { await act(); } finally { b.isConnected && document.querySelectorAll("button").forEach((x) => (x.disabled = false)); } }; all.push(b); }
   $("footer").replaceChildren(...all); main.scrollTop = 0; main.className = ""; void main.offsetWidth; main.className = yes ? "in yes" : "in";
 }
+
+/** Pictures with names. A picture that isn't here yet is a letter until it is. */
+function people(box, list) {
+  box.classList.toggle("on", list.length > 0);
+  box.replaceChildren(...list.map((p) => {
+    const w = document.createElement("div"), pic = document.createElement("div"), b = document.createElement("b"), s = document.createElement("small"); w.className = "who"; w.dataset.name = p.agent; pic.className = "pic"; pic.style.setProperty("--ring", p.color);
+    const put = () => { const x = document.createElement(faces[p.agent] ? "img" : "span"); if (faces[p.agent]) { x.src = faces[p.agent]; x.alt = ""; } else x.textContent = p.agent[0].toUpperCase(); pic.replaceChildren(x); };
+    put(); if (p.photo && faces[p.agent] === undefined) portrait(p.agent).then(put);
+    b.textContent = p.agent; s.textContent = box.className.startsWith("crew") ? p.doing : ""; w.append(pic, b, s); return w;
+  }));
+}
+/** One picture at a time, and each only once. */
+let line = Promise.resolve();
+function portrait(name) { return (line = line.then(async () => (faces[name] ??= (await tell({ do: "face", key: me.key, agent: name })).face ?? ""))); }
 
 // ---- Making this phone the owner's
 
@@ -104,7 +126,7 @@ async function place(vapid) {
 
 // ---- Answering
 
-let now = "", busy = false, wake = () => {}, told = false; const faces = {};
+let now = "", busy = false, wake = () => {}, told = false;
 document.addEventListener("visibilitychange", () => document.hidden || wake());
 async function live() {
   for (;;) {
@@ -118,20 +140,36 @@ async function live() {
   }
 }
 async function draw(a) {
-  const one = a.asks?.[0], left = (a.asks?.length ?? 0) - 1, state = a.gone ? "gone" : one ? `${one.id} ${left}` : a.shut ? "shut" : "calm";
+  const crew = (a.team ?? []).filter((p) => p.busy), rest = (a.team ?? []).filter((p) => !p.busy).slice(0, 8);
+  const one = a.asks?.[0], left = (a.asks?.length ?? 0) - 1, state = a.gone ? "gone" : one ? `${one.id} ${left}` : a.shut ? "shut" : `calm ${JSON.stringify([crew, rest].map((l) => l.map((p) => [p.agent, p.color, p.photo])))}`;
+  if (!one && state === now) for (const p of crew) { const s = document.querySelector(`.crew [data-name="${CSS.escape(p.agent)}"] small`); if (s && s.textContent !== p.doing) s.textContent = p.doing; }
   if (one && $("footer p")) $("footer p").textContent = clock(one, left);
   if (state === now) return; now = state; navigator.clearAppBadge?.().catch(() => {});
   if (a.gone) return show({ moon: "away", title: "Your Mac can't be reached", words: "It's asleep, off or offline. Nothing risky runs without you." });
-  if (!one) return a.shut ? show({ moon: "away shut", title: "The gate is shut", words: "Every agent is stopped. Open it again on your Mac." }) : show({ title: "Nothing needs you", words: "Your phone buzzes when an agent needs a yes." });
-  faces[one.agent] ??= (await tell({ do: "face", key: me.key, agent: one.agent })).face ?? "";
-  show({ who: one.agent, picture: faces[one.agent], ring: one.color, title: `${one.agent} wants to ${one.title}`, quote: one.quote, note: [one.note, one.warning].filter(Boolean).join(". "), why: one.why ? `${one.agent} says: ${one.why}` : "", more: clock(one, left), words: one.here ? "Say yes to this one on your Mac." : "",
+  if (!one && a.shut) return show({ moon: "away shut", title: "The gate is shut", words: "Every agent is stopped. Open it again on your Mac." });
+  if (!one) { // a Mac from before 1.1.0 doesn't say who's there
+    const n = crew.map((p) => p.agent), who = n.length < 2 ? n[0] : `${n.slice(0, -1).join(", ")} and ${n.at(-1)}`;
+    return show({ crew, rest, title: n.length > 4 ? `${n.length} agents are working` : n.length ? `${who} ${n.length > 1 ? "are" : "is"} working` : "Nothing needs you", words: n.length ? "Nothing needs you." : a.team ? "Nobody is working right now." : "Your phone buzzes when an agent needs a yes.",
+      buttons: a.team ? [["Shut the gate", shut]] : [] });
+  }
+  await portrait(one.agent);
+  show({ who: one.agent, picture: faces[one.agent], ring: one.color, title: `${one.agent} wants to ${one.title}`, quote: one.plain || one.quote, note: [one.note, one.warning].filter(Boolean).join(". "), why: one.why ? `${one.agent} says: ${one.why}` : "", more: clock(one, left), words: one.here ? "Say yes to this one on your Mac." : "",
     buttons: [...(one.here ? [] : [[`Allow with ${face}`, () => allow(one), "main"]]), ["Don't allow", () => answer(one, { yes: false })]] });
   // Tapping the text shows all of what a yes allows.
-  const b = $(".facts b"); $(".facts").onclick = one.full && one.full !== one.quote ? () => { const all = b.textContent === one.quote; b.textContent = all ? one.full : one.quote; b.style.whiteSpace = all ? "pre-wrap" : ""; } : null;
+  const b = $(".facts b"), short = one.plain || one.quote, link = document.createElement("u"); $(".facts").onclick = null;
+  if (one.full && one.full !== short) {
+    const open = one.plain ? "Show the command" : "Show all of it", close = one.plain ? "Show it in plain words" : "Show less"; link.textContent = open; $(".facts").append(link);
+    $(".facts").onclick = () => { const all = link.textContent === open; b.textContent = all ? one.full : short; b.style.whiteSpace = all ? "pre-wrap" : ""; link.textContent = all ? close : open; };
+  }
 }
 function clock(one, left) {
   const s = one.until ? Math.max(0, Math.round((one.until - Date.now()) / 1000)) : null, t = s === null ? "Waits until you answer" : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} left`;
   return left > 0 ? `${t}, ${left} more after this` : t;
+}
+/** Two taps, so it's never an accident. Opening it again needs a finger on the Mac. */
+async function shut() {
+  const b = document.querySelector("footer button"); if (b.dataset.sure) { await tell({ do: "shut", key: me.key }); now = ""; return wake(); }
+  b.dataset.sure = 1; b.textContent = "Yes, stop every agent"; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = "Shut the gate"; } }, 4000);
 }
 async function allow(one) {
   busy = true; let c;

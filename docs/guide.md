@@ -11,7 +11,7 @@ You need an Apple silicon Mac with macOS 26 or later, and Touch ID.
 3. Open **System Settings**, **Privacy & Security**, and scroll down to **Security**. Press **Open Anyway** next to MacBridge, and confirm. You see this because MacBridge isn't registered with Apple, which costs $99 a year. [Apple explains the warning here](https://support.apple.com/102445).
 4. MacBridge offers to move itself into Applications. Press **Move**.
 
-**Your first agent.** Press **Let your first agent in**, give it a name and press the app it lives in: Codex, Claude, Claude Code or Antigravity. Quit that app, open it again, and tell the agent to use MacBridge. The first time it knocks, you touch the sensor.
+**Your first agent.** Press **Let your first agent in**, give it a name and press the app it lives in: Codex, Claude or Antigravity. The Claude button covers chats and code in the Claude app, or Claude Code in the Terminal when you don't have the app. Quit that app, open it again, and tell the agent to use MacBridge. The first time it knocks, you touch the sensor.
 
 **Another app that speaks MCP.** Use this in its MCP settings:
 
@@ -19,11 +19,13 @@ You need an Apple silicon Mac with macOS 26 or later, and Touch ID.
 /Applications/MacBridge.app/Contents/MacOS/MacBridge connect <agent's name>
 ```
 
-**Your folders.** In **Setup**, press **Add a folder** for every place your agents may work freely, and **Guard a folder** for the ones that should always ask.
+**Your folders.** In **Setup**, press **Add a folder** for every place your agents may work freely, and **Guard a folder** for the ones that should always ask. You can also type a path: `[their name]` stands for each agent's own folder, and `[app]` for one folder per AI app, as in `~/Work/[app]/[their name]`. Setup says when a folder in your lists has moved. Replaced and deleted files go to the Trash, where MacBridge clears its own things after 30 days, or to a folder you pick.
 
-**Updating.** Download the new version and open it. It offers to replace the old one and keeps your team, folders and history. To hear about new versions, press **Watch**, **Custom**, **Releases** on the GitHub page.
+**Your team.** Drag people and groups to where you want them. Put agents that work on MacBridge itself in a group called **Developers**: they need one Touch ID, and nobody else gets into the folders under **Only for developers** in Setup. For an hour, the **trump card** on an agent's card lets it in too. That takes your finger on the Mac and then Face ID on your phone.
 
-**Going back.** Every version stays on the [releases page](https://github.com/GhostOfTahiti/MacBridge/releases). Close MacBridge from its menu, drag the older one into Applications and press **Replace**. Your team, folders and history stay. Opening it from Downloads isn't enough, because MacBridge never replaces a newer version by itself.
+**Updating.** Setup says when there's a newer version. Press **Update** and touch the sensor. Your team, folders and history stay. You can also download it and open it.
+
+**Going back.** Press **Go back to** in Setup. MacBridge keeps the last few versions on your Mac for that. Every version also stays on the [releases page](https://github.com/GhostOfTahiti/MacBridge/releases): close MacBridge from its menu, drag the older one into Applications and press **Replace**.
 
 **Removing it.** Choose <b>Stop MacBridge and every agent</b> in its menu, move it from Applications to the Trash, and take the <code>macbridge</code> entry out of your AI apps' MCP settings. Its own data is in <code>~/Library/Application Support/MacBridge</code>.
 
@@ -56,6 +58,8 @@ You need your own address first, see [Connect the AI in your browser](#connect-t
 
 The key stays in your phone, and MacBridge checks its signature on every yes, so neither the address nor anyone on the way can say yes for you. Notifications are sealed for your phone and go straight from your Mac to Apple or Google. The page itself comes from your address, so whoever controls your Cloudflare account could show you a wrong request.
 
+When nothing needs you, the page shows who's working and what they're on, and you can shut the gate there. It opens again only at the Mac.
+
 It needs iOS 16.4 or newer, or Chrome on Android. New apps can only be let in at the Mac.
 
 <br clear="right">
@@ -87,7 +91,7 @@ flowchart LR
     Y -- "yes" --> M[("Your Mac")]
     Y -- "no" --> N["Nothing changes"]
     S --> M
-    S -. "copy first" .-> T["Trash folder"]
+    S -. "copy first" .-> T["The Trash"]
     classDef agent fill:#1B1629,stroke:#5B9DFF,color:#F1EDFB
     classDef gate fill:#6A35D6,stroke:#CDBBFF,color:#FFFFFF
     classDef safe fill:#110E19,stroke:#A366FF,color:#F1EDFB
@@ -106,7 +110,7 @@ flowchart LR
 |---|---|
 | Files | `read` `find` `write` `edit` `move` `delete` |
 | Terminal | `run` |
-| Apps | `look` `use` |
+| Apps | `open` `look` `use` |
 | Chrome | `chrome` |
 | Always | `team` (who's working where), `wait` (pick up a slow answer) |
 
@@ -133,11 +137,11 @@ sequenceDiagram
     end
 ```
 
-At your Mac, no answer within two minutes counts as a no, or within five when it also asked your phone. When you're away, the request waits until you're back. Nothing risky runs without you.
+At your Mac, no answer within five minutes counts as a no. When you're away, the request waits until you're back. Nothing risky runs without you.
 
 ## Good to know
 
-- Agents in Codex, Claude, ChatGPT, Grok and Cursor have worked through it. Claude Code and Antigravity have their own button but haven't been tried for real yet, and neither have other AIs that take a custom MCP server, such as Perplexity or Le Chat. If you try one, please say how it went.
+- Agents in Codex, Claude, ChatGPT, Grok and Cursor have worked through it. Antigravity has its own button but hasn't been tried for real yet, and neither have other AIs that take a custom MCP server, such as Perplexity or Le Chat. If you try one, please say how it went.
 - Reading pages in Chrome still needs trying on a real Mac.
 - On a Mac without Touch ID, MacBridge asks for the Mac's password. That hasn't been tried on a Mac without a sensor yet. Macs with an Intel processor aren't supported.
 - What MacBridge protects, and what it can't: see [SECURITY.md](../SECURITY.md).
@@ -168,17 +172,20 @@ Sources/Bridge      the engine, no windows
   Gate              the team, open or shut, requests, history
   Places            where an agent may read and write
   Wall              the macOS sandbox around commands
-  Keep              safety copies and the trash folder
+  Team              the order of the cards, merging two, old ways in, the trump card
+  Keep              safety copies, the Trash, and 30 days
   Tools, Files      what agents can do
   Outside           the line to your own web address
   Phone             saying yes from a phone: joining, checking its signature, buzzing it
-  Plain             commands in plain words, and the malware check
-  Home              moving a download into Applications
+  Explain           what a command does, in plain words, without AI
+  Plain             titles for requests, and the malware check
+  Front             was it the owner or an agent who brought an app to the front
+  Home, Release     moving a download into Applications, updating and going back
 Sources/MacBridge   the app: windows, Touch ID, live water, using other apps
 relay               the address: one small program for Cloudflare
 Tests               break-in attempts, run on a pretend Mac
 ```
 
-With `WRANGLER=<path to wrangler>` the tests also cover the address, and `node --test relay/test.mjs` tries to break into it. `MacBridge demo` opens the app with made-up agents, `MacBridge demo fresh` as a new owner sees it. The switches in Setup are real even there. Settings for one Mac, such as `MACBRIDGE_BUILD` and `MACBRIDGE_SIGNING`, can go in `.local.env`, which stays out of Git. `scripts/knock.py` talks to a running MacBridge the way an agent does.
+With `WRANGLER=<path to wrangler>` the tests also cover the address, and `node --test relay/test.mjs` tries to break into it. `MacBridge demo` opens the app with made-up agents, `MacBridge demo fresh` as a new owner sees it. `MacBridge check 1.1.0` gets a published version the way Update does and says whether it would be taken. The switches in Setup are real even there. Settings for one Mac, such as `MACBRIDGE_BUILD` and `MACBRIDGE_SIGNING`, can go in `.local.env`, which stays out of Git. `scripts/knock.py` talks to a running MacBridge the way an agent does.
 
 </details>

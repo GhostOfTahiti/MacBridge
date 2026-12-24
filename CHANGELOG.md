@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.1.0, 24-12-2026
+**Fixed**
+- **Click an app an agent is using, and it comes to the front.** MacBridge used to push it back, also when it was you. Now your click, Command-Tab, Dock, Spotlight and swipe always win.
+
+**Your team**
+- An agent's card has a name above each box: Name, Platform, Group. **One Claude button** covers the Claude app, for chats and for code.
+- Every way in has its own line with its own Remove. One that nobody used for 30 days is taken back by itself.
+- Drag people and groups to where you want them.
+- Two cards that come in through the same app can become one. The old name keeps working.
+- **Every agent has its own look:** a line of neon sand that flows by in its colour.
+
+**Developers**
+- Who may work on MacBridge itself is now decided by the group: put an agent in **Developers**, and it asks for one Touch ID. What it's called doesn't count any more.
+- **The trump card** lets any other agent in for one hour. It takes your finger on the Mac and then your face on the phone. What always asks still asks.
+- Setup shows the folders that are only for developers.
+
+**Requests**
+- A command that leaves the wall is told in plain words, without any AI. MacBridge only does that when it knows every part of the command. Otherwise you see the command, like before. **Show the command** is one press away.
+- You have five minutes to answer.
+
+**History and Setup**
+- Pick any day, one agent, or search all of it.
+- Replaced and deleted files go to **the Mac's own Trash**, and what MacBridge put there is cleared after 30 days. You can still pick a folder. Your old trash folder stays as it is.
+- Type or change a folder's path, or pick it in Finder. Write `[app]/[their name]` when you keep one folder per AI app and one per agent inside it.
+- **Setup tells you when a folder in your lists was moved or renamed.** Before, a guarded folder that had moved stood in the list as if nothing had happened, and nothing was guarded.
+- **Setup shows which AI apps can also go around MacBridge** with a terminal of their own, and how to stop that. MacBridge reads this from the app's own settings and changes nothing there.
+- **Update** and **Go back** are in Setup now. MacBridge only takes a version with its own signature.
+
+**Phone**
+- See who's working, with big pictures, and shut the gate from anywhere. Put your address online again with `scripts/address.sh` to get the new page.
+
+**Safer**
+- A private file, and even MacBridge's own data, could be opened by writing its path in an unusual way. That's closed. So are key files with capitals in their name, and a private folder that's really somewhere else.
+- A file that was moved and then written over keeps its old version too.
+- An agent could leave a program in a project's git settings that started by itself when you allowed a push. Now the request names every one of them, and a push says which project on GitHub it goes to.
+- Links that go in a circle, and paths without an end, can't stop MacBridge any more.
+- The rules of the gate and the wall are proved now, not just tried. [SECURITY.md](SECURITY.md) says how.
+
+**Faster**
+- **Ask an agent for an app, and it's there.** Opening one is a single quick step now. It opens behind your windows, and comes to the front only when you ask for that. It used to take an agent several tries, and it waited up to 20 seconds when another agent had just used that app.
+- A command in a project with 40,000 files waits 0.16 seconds instead of 8. A message of 16 MB takes 0.05 seconds instead of 50. Searching 90 full days of History takes 0.07 seconds instead of 1.3.
+
+**Look**
+- Text and pictures are a little bigger. Things that look like buttons are buttons now. Opening the gate, and everything else you do by hand with your finger, uses MacBridge's own card instead of the grey one from macOS. The gate, the moon, the water, the Touch ID card and the purple stay.
+
 ## 1.0.6, 24-12-2026
 - **MacBridge's own code is closed to agents.** Only a developer can open, change, move or run anything in the folders with MacBridge's code and builds. A developer is an agent whose role on its card says Developer, and that you let in once with Touch ID on this Mac. The yes counts for one app. Change the role or take the app back, and it's over.
 - **Developers can find out what's wrong.** The new tool `workshop` shows the settings, the team, what was refused lately, any day's history and crash reports. It never shows keys, and it can't change what an agent may do. That stays with you.

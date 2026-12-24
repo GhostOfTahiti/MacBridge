@@ -3,7 +3,7 @@ import Foundation
 /// Builds the wall that macOS puts around a command. Inside it an agent is free. It can't be talked around,
 /// because the system refuses the action itself and never reads the command's words.
 enum Wall {
-    static func quote(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"" }
+    static func quote(_ s: String) -> String { s.utf8.contains { $0 == 92 || $0 == 34 } ? "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"" : "\"\(s)\"" }
 
     /// System services that ordinary command-line tools need. Screen, clipboard, keychain and app control aren't here.
     private static let services = ["com.apple.system.opendirectoryd.libinfo", "com.apple.system.opendirectoryd.membership", "com.apple.system.logger",
@@ -17,17 +17,14 @@ enum Wall {
         let secrets = p.secretFolders.map { "(subpath \(quote($0)))" }.joined(separator: " ")
         let library = p.home + "/Library"
         let open = Places.openLibrary.map { "(subpath \(quote(library + "/" + $0)))" }.joined(separator: " ")
-        let write = (writable + ["/private/tmp", p.full(NSTemporaryDirectory())])   // throwaway folders that macOS empties by itself
-            .map { "(subpath \(quote($0)))" }.joined(separator: " ")
+        let loose = writable + ["/private/tmp", p.full(NSTemporaryDirectory())], write = loose.map { "(subpath \(quote($0)))" }.joined(separator: " ")      // the last two are for throwaway files, macOS empties them by itself
         let guarded = (p.guarded.map(\.path) + p.closed + [p.support, p.trash]).map { "(subpath \(quote($0)))" }.joined(separator: " ")
-        // Moving a folder would carry a guarded one inside it away, so the folders above guarded ones stay put.
-        let above = Set((p.guarded.map(\.path) + p.secret + p.closed + writable + [p.trash]).flatMap { path -> [String] in
-            var up = [String](), at = path
-            while at.count > 1 { up.append(at); at = (at as NSString).deletingLastPathComponent }
-            return up
-        }).sorted().map { "(literal \(quote($0)))" }.joined(separator: " ")
+        // Moving a folder would carry a guarded one inside it away, so the folders above guarded ones stay put. Outside the loose folders nothing can be moved anyway.
+        var up = Set(writable)
+        for path in p.guarded.map(\.path) + p.secretFolders + p.closed + [p.support, p.trash] { for root in loose where Places.inside(path, root) { var at = path[...]; while at.count > root.count, up.insert(String(at)).inserted, let cut = at.lastIndex(of: "/") { at = at[..<cut] }; up.insert(root) } }
+        let above = up.sorted().map { "(literal \(quote($0)))" }.joined(separator: " ")
         let closed = p.closed.map { " (subpath \(quote($0)))" }.joined()
-        let names = "(regex #\"\(Places.secretName)\")"
+        let names = "(regex #\"\(Places.secretPattern)\")"
         // The last matching rule wins, so what must stay closed comes last.
         var rules = """
         (version 1)
@@ -118,7 +115,7 @@ final class Job: @unchecked Sendable {
         let p = lock.withLock { () -> pid_t in if case .running = _state { _state = .stopped(why) }; return pid }
         guard p > 0 else { return }
         kill(-p, SIGCONT); kill(-p, SIGTERM)
-        DispatchQueue.global().asyncAfter(deadline: .now() + 3) { kill(-p, SIGKILL) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 3) { if self.group == p { kill(-p, SIGKILL) } }      // by then the number may be somebody else's
     }
 
     /// Starts `arguments[0]` in its own process group. `after` runs once it has ended.

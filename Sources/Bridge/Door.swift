@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Where agents knock. Each AI app starts a small helper (`MacBridge connect Ada`), and the helper talks to
 /// this private socket. Nothing listens on the network, so web pages and other computers can't reach it.
@@ -10,15 +11,15 @@ public final class Door: Sendable {
     public init(gate: Gate, tools: Toolbox, version: String, patience: Double = 45) { self.gate = gate; self.tools = tools; self.version = version; self.patience = patience }
     public static func address(_ folder: String) -> String { folder + "/door" }
 
-    static func socketAddress<T>(_ path: String, _ use: (UnsafePointer<sockaddr>, socklen_t) -> T) -> T {
-        var a = sockaddr_un(); a.sun_family = sa_family_t(AF_UNIX)
-        withUnsafeMutableBytes(of: &a.sun_path) { b in b.copyBytes(from: path.utf8.prefix(b.count - 1)) }
+    /// Nil when the path is too long for macOS. It's never cut off: a shorter one could be somebody else's.
+    static func socketAddress<T>(_ path: String, _ use: (UnsafePointer<sockaddr>, socklen_t) -> T) -> T? {
+        var a = sockaddr_un(); a.sun_family = sa_family_t(AF_UNIX); guard path.utf8.count < MemoryLayout.size(ofValue: a.sun_path) else { errno = ENAMETOOLONG; return nil }
+        withUnsafeMutableBytes(of: &a.sun_path) { $0.copyBytes(from: path.utf8) }
         return withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { use($0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
     }
 
     public func open() throws {
-        let path = Door.address(gate.folder)
-        unlink(path)
+        let path = Door.address(gate.folder); if path.utf8.count < 104 { unlink(path) }
         let s = socket(AF_UNIX, SOCK_STREAM, 0)
         guard s >= 0, Door.socketAddress(path, { bind(s, $0, $1) }) == 0, chmod(path, 0o600) == 0, listen(s, 64) == 0 else { throw Refusal("MacBridge couldn't open its door: \(String(cString: strerror(errno))).") }
         Thread.detachNewThread {
@@ -68,32 +69,17 @@ public final class Door: Sendable {
 /// One connected AI app, speaking MCP: one JSON message a line.
 private final class Visit: @unchecked Sendable {
     let socket: Int32, maker: Maker?, door: Door
-    private let lock = NSLock(); private var name = ""
+    private let lock = NSLock(); private var name = "", gone = false
     init(socket: Int32, maker: Maker?, door: Door) { self.socket = socket; self.maker = maker; self.door = door }
 
     func listen() {
-        defer { close(socket) }
-        var waiting = Data(), buffer = [UInt8](repeating: 0, count: 65_536)
-        while true {
-            let n = Darwin.read(socket, &buffer, buffer.count)
-            if n < 0, errno == EINTR { continue }
-            guard n > 0 else { return }
-            waiting += buffer[0..<n]
-            guard waiting.count < 64_000_000 else { return }
-            while let end = waiting.firstIndex(of: 10) {
-                let line = Data(waiting[waiting.startIndex..<end]); waiting = Data(waiting[(end + 1)...])
-                guard let m = JSON.parse(line) else { continue }
-                if let hello = m["hello"].string { name = Plain.clean(hello, 24); continue }
-                Task { await self.answer(m) }
-            }
+        defer { lock.withLock { gone = true; close(socket) } }      // an answer that comes later must not land in somebody else's connection
+        Connect.lines(from: socket, most: 64_000_000) { line in
+            guard let m = JSON.parse(line) else { return }
+            if let hello = m["hello"].string { name = Plain.clean(hello, 24) } else { Task { await self.answer(m) } }
         }
     }
-    private func send(_ j: JSON) {
-        lock.withLock {
-            let d = j.line + [10]
-            d.withUnsafeBytes { p in var at = 0; while at < d.count { let n = Darwin.write(socket, p.baseAddress! + at, d.count - at); if n <= 0 { if errno == EINTR { continue }; return }; at += n } }
-        }
-    }
+    private func send(_ j: JSON) { let d = j.line + [10]; lock.withLock { if !gone { _ = Connect.write(d, to: socket) } } }
 
     private func answer(_ m: JSON) async {
         let id = m["id"]
@@ -118,15 +104,11 @@ private final class Visit: @unchecked Sendable {
 
 /// The task's result, or nil if it takes longer than `seconds`. The task carries on either way.
 func within<T: Sendable>(_ seconds: Double, _ task: Task<T, Error>) async -> Result<T, Error>? {
-    let once = Box<Bool>()
+    let first = Mutex(true)
     return await withCheckedContinuation { c in
-        let lock = NSLock()
-        @Sendable func give(_ r: Result<T, Error>?) {
-            let first = lock.withLock { () -> Bool in defer { once.value = true }; return once.value == nil }
-            if first { c.resume(returning: r) }
-        }
-        Task { give(await task.result) }
-        Task { try? await Task.sleep(for: .seconds(seconds)); give(nil) }
+        @Sendable func give(_ r: Result<T, Error>?) { if first.withLock({ f in defer { f = false }; return f }) { c.resume(returning: r) } }
+        let late = Task { try? await Task.sleep(for: .seconds(seconds)); give(nil) }
+        Task { give(await task.result); late.cancel() }
     }
 }
 extension Gate {

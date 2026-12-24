@@ -11,15 +11,14 @@ public enum Connect {
         exit(0)     // the AI app closed
     }
 
-    /// Reads `file` until it ends and hands over one line at a time.
-    static func lines(from file: Int32, _ each: (Data) -> Void) {
-        var rest = Data(), b = [UInt8](repeating: 0, count: 65_536)
-        while true {
-            let n = read(file, &b, b.count)
-            if n < 0, errno == EINTR { continue }
-            guard n > 0 else { return }
-            rest += b[0..<n]
-            while let end = rest.firstIndex(of: 10) { each(Data(rest[rest.startIndex...end])); rest = Data(rest[(end + 1)...]) }
+    /// Reads `file` until it ends and hands over one line at a time, however it arrives. Stops at a line that's too long.
+    static func lines(from file: Int32, most: Int = .max, _ each: (Data) -> Void) {
+        var rest = Data(); let size = 1 << 18, b = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16); defer { b.deallocate() }
+        while rest.count < most {
+            let n = read(file, b, size); if n < 0, errno == EINTR { continue }; guard n > 0 else { return }
+            var at = 0
+            while at < n, let e = memchr(b + at, 10, n - at) { let end = b.distance(to: e) + 1; rest.append((b + at).assumingMemoryBound(to: UInt8.self), count: end - at); each(rest); rest = Data(); at = end }
+            if at < n { rest.append((b + at).assumingMemoryBound(to: UInt8.self), count: n - at) }
         }
     }
     static func write(_ d: Data, to file: Int32) -> Bool {

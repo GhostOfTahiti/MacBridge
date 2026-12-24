@@ -9,6 +9,7 @@ enum Look {
     static let night = Color(hex: "#050407"), panel = Color(hex: "#110E19"), raised = Color(hex: "#15111F"), button = Color(hex: "#1B1629")
     static let ink = Color(hex: "#F1EDFB"), soft = Color(hex: "#B3ACC6"), quiet = Color(hex: "#948DAA")
     static let moon = Color(hex: "#E4D9FF"), onMoon = Color(hex: "#1A0B38"), lilac = Color(hex: "#CDBBFF"), amber = Color(hex: "#F0AE55")
+    static let moonlight = LinearGradient(colors: [Color(hex: "#F0E9FF"), Color(hex: "#C6AFFB")], startPoint: .top, endPoint: .bottom)
     static let settle = Animation.timingCurve(0.3, 0.7, 0.2, 1, duration: 0.35)
 
     static func file(_ name: String) -> URL { (Bundle.main.resourceURL ?? URL(fileURLWithPath: ".")).appendingPathComponent(name) }
@@ -22,6 +23,9 @@ enum Look {
         }
     }()
 
+    static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        .custom(weight == .bold ? "ZenKakuGothicNew-Bold" : weight == .medium ? "ZenKakuGothicNew-Medium" : "ZenKakuGothicNew-Regular", fixedSize: size + (size > 30 ? 2 : 1))
+    }
     static func loadFonts() {
         for w in ["Regular", "Medium", "Bold"] { CTFontManagerRegisterFontsForURL(file("Fonts/ZenKakuGothicNew-\(w).ttf") as CFURL, .process, nil) }
     }
@@ -38,9 +42,13 @@ extension NSColor {
     convenience init(rgb v: Int) { self.init(srgbRed: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1) }
 }
 extension View {
-    func type(_ size: CGFloat, _ weight: Font.Weight = .regular, _ color: Color = Look.ink) -> some View {
-        font(.custom(weight == .bold ? "ZenKakuGothicNew-Bold" : weight == .medium ? "ZenKakuGothicNew-Medium" : "ZenKakuGothicNew-Regular", fixedSize: size)).foregroundStyle(color)
-    }
+    /// Sizes are the ones from 1.0.0. On the screen everything is a little bigger since 1.1.0.
+    func type(_ size: CGFloat, _ weight: Font.Weight = .regular, _ color: Color = Look.ink) -> some View { font(Look.font(size, weight)).foregroundStyle(color) }
+    /// The two sizes for what goes with something.
+    func small(_ color: Color = Look.soft) -> some View { type(14, .regular, color) }
+    func aside(_ color: Color = Look.soft) -> some View { type(15, .regular, color) }
+    /// A dark plate for one thing with its button.
+    func plate() -> some View { padding(.horizontal, 20).frame(height: 76).background(Look.panel, in: .rect(cornerRadius: 18)) }
     /// The pointing hand, for anything that can be pressed.
     func pressable() -> some View { pointerStyle(.link) }
 }
@@ -110,31 +118,28 @@ struct Main: ButtonStyle {
 }
 struct Quiet: ButtonStyle {
     var height: CGFloat = 44, wide = true, fill: Color = Look.button, color: Color = Look.ink
-    func makeBody(configuration c: Configuration) -> some View { Face(c: c, style: self) }
-    struct Face: View {
-        let c: Configuration, style: Quiet; @State private var over = false
-        var body: some View {
-            c.label.type(15, .medium, style.color).padding(.horizontal, style.wide ? 20 : 14).frame(height: style.height).frame(maxWidth: style.wide ? .infinity : nil)
-                .background(style.fill, in: .rect(cornerRadius: min(12, style.height * 0.28)))
-                .overlay { RoundedRectangle(cornerRadius: min(12, style.height * 0.28)).fill(.white.opacity(c.isPressed ? 0.10 : over ? 0.05 : 0)) }
-                .contentShape(.rect).onHover { over = $0 }.pressable()
+    static let small = Quiet(height: 40, wide: false), lit = Quiet(height: 40, wide: false, fill: Look.lilac.opacity(0.14))
+    func makeBody(configuration c: Configuration) -> some View {
+        Hover { over in
+            c.label.type(15, .medium, color).padding(.horizontal, wide ? 20 : 14).frame(height: height).frame(maxWidth: wide ? .infinity : nil)
+                .background(fill, in: .rect(cornerRadius: min(12, height * 0.28)))
+                .overlay { RoundedRectangle(cornerRadius: min(12, height * 0.28)).fill(.white.opacity(c.isPressed ? 0.10 : over ? 0.05 : 0)) }.contentShape(.rect)
         }
     }
 }
 /// A list row that lights up under the pointer.
 struct Row: ButtonStyle {
     var on = false, corner: CGFloat = 16
-    func makeBody(configuration c: Configuration) -> some View { Face(c: c, on: on, corner: corner) }
-    struct Face: View {
-        let c: Configuration, on: Bool, corner: CGFloat; @State private var over = false
-        var body: some View {
-            c.label.contentShape(.rect).background(on ? Look.raised : over ? Look.raised.opacity(0.7) : .clear, in: .rect(cornerRadius: corner)).onHover { over = $0 }.pressable()
-        }
-    }
+    func makeBody(configuration c: Configuration) -> some View { Hover { over in c.label.contentShape(.rect).background(on ? Look.raised : over ? Look.raised.opacity(0.7) : .clear, in: .rect(cornerRadius: corner)) } }
+}
+/// Knows whether the pointer is over it.
+struct Hover<V: View>: View {
+    @ViewBuilder let show: (Bool) -> V; @State private var over = false
+    var body: some View { show(over).onHover { over = $0 }.pressable() }
 }
 struct Link: ButtonStyle {
     var color = Look.lilac
-    func makeBody(configuration c: Configuration) -> some View { c.label.type(14, .regular, color).frame(minHeight: 28).opacity(c.isPressed ? 0.7 : 1).contentShape(.rect).pressable() }
+    func makeBody(configuration c: Configuration) -> some View { c.label.small(color).frame(minHeight: 28).opacity(c.isPressed ? 0.7 : 1).contentShape(.rect).pressable() }
 }
 
 /// A small night sky with the moon as its knob.
@@ -143,7 +148,7 @@ struct Switch: ToggleStyle {
         Button { c.isOn.toggle() } label: {
             Capsule().fill(c.isOn ? Color(hex: "#6A35D6") : Look.button).overlay { Capsule().strokeBorder(.white.opacity(c.isOn ? 0 : 0.14)) }.frame(width: 54, height: 32)
                 .overlay(alignment: c.isOn ? .trailing : .leading) {
-                    Circle().fill(c.isOn ? AnyShapeStyle(LinearGradient(colors: [Color(hex: "#F0E9FF"), Color(hex: "#C6AFFB")], startPoint: .top, endPoint: .bottom)) : AnyShapeStyle(Look.quiet)).frame(width: 24, height: 24).padding(4)
+                    Circle().fill(c.isOn ? AnyShapeStyle(Look.moonlight) : AnyShapeStyle(Look.quiet)).frame(width: 24, height: 24).padding(4)
                 }.frame(width: 64, height: 44).contentShape(.rect)
         }.buttonStyle(.plain).pressable().animation(.snappy(duration: 0.2), value: c.isOn).accessibilityRepresentation { Toggle(isOn: c.$isOn) { c.label } }
     }
@@ -153,5 +158,10 @@ struct Switch: ToggleStyle {
 func ago(_ d: Date) -> String {
     let m = Int(-d.timeIntervalSinceNow / 60)
     return m < 1 ? "now" : m < 60 ? "\(m) min" : m < 1440 ? "\(m / 60) h" : "\(m / 1440) d"
+}
+extension Date { var short: String { formatted(.dateTime.day().month(.abbreviated)) } }
+extension Gate {
+    /// The card of an agent, or a plain one for somebody who isn't on the team.
+    func face(_ name: String) -> Agent { agent(name) ?? Agent(name: name, role: "", group: "", color: "#F0AE55") }
 }
 func clock(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }

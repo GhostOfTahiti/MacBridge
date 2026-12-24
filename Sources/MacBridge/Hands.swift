@@ -8,27 +8,67 @@ actor MacHands: Hands {
     private struct Thing { let element: AXUIElement, role: String, label: String, frame: CGRect, secret: Bool }
     private var things: [String: [String: Thing]] = [:]     // app id → e1, e2 … from the last look
 
+    private static let folders = ["/Applications", "/System/Applications", "/System/Applications/Utilities", NSHomeDirectory() + "/Applications", "/System/Library/CoreServices"]
+    /// Where an app lives. One in an Applications folder goes first: an agent could make another that says it's the same.
+    private static func place(_ id: String) -> (url: URL, installed: Bool)? {
+        let all = NSWorkspace.shared.urlsForApplications(withBundleIdentifier: id); if let u = all.first(where: { u in folders.contains { u.path.hasPrefix($0 + "/") } }) { return (u, true) }
+        return all.first.map { ($0, false) }
+    }
+    /// By its name, by its id, or by a part of its name when only one app fits: "Word" is Microsoft Word.
     func find(_ app: String) async -> (name: String, id: String)? {
         await MainActor.run {
-            let w = NSWorkspace.shared, want = app.lowercased().replacingOccurrences(of: ".app", with: "")
+            let want = app.lowercased().replacingOccurrences(of: ".app", with: "").trimmingCharacters(in: .whitespaces), w = NSWorkspace.shared; guard !want.isEmpty, !want.contains("/") else { return nil }
+            func one(_ u: URL) -> (name: String, id: String)? { Bundle(url: u)?.bundleIdentifier.map { (u.deletingPathExtension().lastPathComponent, $0) } }
             if let r = w.runningApplications.first(where: { $0.activationPolicy == .regular && ($0.localizedName?.lowercased() == want || $0.bundleIdentifier?.lowercased() == want) }), let id = r.bundleIdentifier { return (r.localizedName ?? app, id) }
-            let places = ["/Applications/\(app).app", "/System/Applications/\(app).app", "/System/Applications/Utilities/\(app).app", NSHomeDirectory() + "/Applications/\(app).app"]
-            guard let u = places.first(where: { FileManager.default.fileExists(atPath: $0) }).map({ URL(fileURLWithPath: $0) }) ?? w.urlForApplication(withBundleIdentifier: app), let id = Bundle(url: u)?.bundleIdentifier else { return nil }
-            return (u.deletingPathExtension().lastPathComponent, id)
+            let all = Self.folders.dropLast().flatMap { f in ((try? FileManager.default.contentsOfDirectory(atPath: f)) ?? []).filter { $0.hasSuffix(".app") }.map { URL(fileURLWithPath: f + "/" + $0) } }
+            if let u = all.first(where: { $0.deletingPathExtension().lastPathComponent.lowercased() == want }) ?? (want.contains(".") ? w.urlForApplication(withBundleIdentifier: app) : nil) { return one(u) }
+            let near = all.filter { $0.deletingPathExtension().lastPathComponent.lowercased().split(separator: " ").joined(separator: " ").contains(want) }; return want.count > 2 && near.count == 1 ? one(near[0]) : nil
         }
+    }
+    /// The app's real windows. True for one that's on the screen, false for one on another desktop, such as when the owner's app fills the screen.
+    private static func windows(_ pid: pid_t) -> [Bool] {
+        (CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []).compactMap { w in
+            guard w[kCGWindowOwnerPID as String] as? pid_t == pid, w[kCGWindowLayer as String] as? Int == 0, (w[kCGWindowBounds as String] as? [String: Double])?["Width"] ?? 0 > 80 else { return nil }
+            return w[kCGWindowIsOnscreen as String] as? Bool == true
+        }
+    }
+    /// Whose window lies on top of the others.
+    private static func top() -> pid_t? {
+        (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []).first { $0[kCGWindowLayer as String] as? Int == 0 && $0[kCGWindowAlpha as String] as? Double ?? 1 > 0.01 }?[kCGWindowOwnerPID as String] as? pid_t
+    }
+    /// Starts it, and is back as soon as its window is there.
+    private func start(_ u: URL, front: Bool) async throws -> (pid: pid_t, window: Bool) {
+        let c = NSWorkspace.OpenConfiguration(); c.activates = front
+        let pid = try await NSWorkspace.shared.openApplication(at: u, configuration: c).processIdentifier
+        if front { AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue) }
+        var elsewhere = 0
+        for _ in 0..<50 { let w = Self.windows(pid); elsewhere = w.isEmpty ? 0 : elsewhere + 1; if w.contains(true) || elsewhere > 8 { return (pid, true) }; try await Task.sleep(for: .milliseconds(50)) }
+        return (pid, false)
+    }
+    func open(_ id: String, front: Bool) async throws -> String {
+        guard let app = Self.place(id), app.installed else { throw Refusal("It isn't in an Applications folder, so agents can't open it.") }
+        var typing = false; if front { typing = await !Focus.shared.bring(id) } else { await Focus.shared.hold(id, 12) }
+        if !front || typing {
+            let r = try await start(app.url, front: false); return !r.window ? "It's starting, behind the other windows." : Self.top() == r.pid ? "It's open." : "It's open, behind the other windows\(typing ? ", because the owner was typing" : "")."
+        }
+        let r = try await start(app.url, front: true); guard r.window else { return "It's starting." }
+        // macOS doesn't always let one app bring another forward, so this looks, and says what's true.
+        for i in 0..<20 {
+            if Self.top() == r.pid { return "It's in front now." }
+            if i % 5 == 0 { NSRunningApplication(processIdentifier: r.pid)?.activate(); AXUIElementSetAttributeValue(AXUIElementCreateApplication(r.pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue) }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return "It's open, but behind the other windows."
     }
     func label(_ id: String, _ element: String) async -> String? { things[id]?[element]?.label }
 
     /// The running app. If it isn't there yet it opens behind the owner's windows: in sight, never in the way.
     private func process(_ id: String) async throws -> pid_t {
         func running() -> pid_t? { NSRunningApplication.runningApplications(withBundleIdentifier: id).first?.processIdentifier }
-        await Focus.shared.hold(id)
-        if let p = running() { return p }
-        guard let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { throw Refusal("That app isn't installed.") }
-        let c = NSWorkspace.OpenConfiguration(); c.activates = false     // its window opens behind what the owner is doing
-        _ = try await NSWorkspace.shared.openApplication(at: u, configuration: c)
-        for _ in 0..<30 { if let p = running() { try await Task.sleep(for: .seconds(1)); return p }; try await Task.sleep(for: .milliseconds(200)) }
-        throw Refusal("That app didn't open.")
+        if let p = running() { await Focus.shared.hold(id, 2); return p }
+        await Focus.shared.hold(id, 12)                                  // some apps come forward long after they were opened
+        guard let app = Self.place(id) else { throw Refusal("That app isn't installed.") }
+        let p = try await start(app.url, front: false).pid; try await Task.sleep(for: .milliseconds(200)); return p      // its window opens behind what the owner is doing
     }
 
     // MARK: Looking
@@ -95,6 +135,7 @@ actor MacHands: Hands {
         if things[id] == nil { _ = try list(id, pid) }
         for (i, s) in steps.enumerated() {
             try await still()
+            await Focus.shared.hold(id, 2)
             do {
                 if let p = s["press"].string { try await press(try thing(id, p), pid) }
                 else if let t = s["type"].string { try await type(t, into: try s["into"].string.map { try thing(id, $0) }, pid) }

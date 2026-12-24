@@ -93,6 +93,8 @@ public enum Proof {
             return k
         }
     }
+    /// A fingerprint of a file.
+    static func print(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }
     static func sign(_ words: String, _ folder: String) -> String? { try? key(folder)?.signature(for: Data(words.utf8)).rawRepresentation.base64EncodedString() }
     /// The public half. The address uses it to recognise this Mac. It isn't a secret.
     public static func publicKey(_ folder: String = Gate.home) -> String? { key(folder)?.publicKey.x963Representation.base64EncodedString() }

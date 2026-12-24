@@ -9,8 +9,9 @@ import SwiftUI
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let demo: String?
     private var gate: Gate!, desk: Desk!, door: Door!
-    private var icon: NSStatusItem!, window: NSWindow?, menu: Panel?, popup: Panel?, popupAsk: Ask?
-    private var locked = false, clock: Timer?, outside: Any?
+    private var icon: NSStatusItem!, window: NSWindow?, menu: Panel?, popup: Panel?, popupAsk: Ask?, card: Panel?
+    private var locked = false, clock: Timer?, chores: Timer?, outside: Any?
+    private var tools: Toolbox!, caredFor = Date.distantPast
 
     private let picture: String?
     init(demo: String?, picture: String?) { self.demo = demo; self.picture = picture }
@@ -20,15 +21,15 @@ import SwiftUI
         Look.loadFonts(); _ = Focus.shared
         if demo == nil, NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "").count > 1 { NSApp.terminate(nil); return }
         gate = demo.map(Demo.gate) ?? Gate()
-        desk = Desk(gate); desk.listens = demo == nil; desk.touch = { [weak self] why in await self?.finger(why) ?? false }
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+        desk = Desk(gate, demo: demo != nil); desk.listens = demo == nil; desk.touch = { [weak self] why in await self?.finger(why) ?? false }
         let tools = Toolbox(gate: gate, hands: MacHands(), path: Self.path())
-        door = Door(gate: gate, tools: tools, version: version)
+        door = Door(gate: gate, tools: tools, version: Desk.version); self.tools = tools
         gate.onAsk = { [weak self] in self?.show($0) }
         gate.lastTouch = { .now.addingTimeInterval(-Self.quiet) }
-        gate.onDeed = { [weak self] in self?.desk.stage.pass($0.agent) }
+        gate.onDeed = { [weak self] d in if self?.gate.agent(d.agent) != nil { self?.desk.stage.pass(d.agent) } }
         if demo == nil {
-            tools.tidy()
+            tools.tidy(); care(); chores = .scheduledTimer(withTimeInterval: 180, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.care() } }
+            keepThisVersion()
             do { try door.open() } catch { desk.say("\(error)") }
             let outside = Outside(door: door)
             gate.onOutside = { moved in Task { if moved { await outside.again() } else { await outside.sync() } } }
@@ -44,10 +45,22 @@ import SwiftUI
             d.addObserver(forName: .init(name), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.locked = on; self?.presence() } }
         }
         NSApp.mainMenu = Self.menuBar()
-        if let demo { Demo.play(demo, gate, desk); open(); if demo == "ask" || demo == "long" { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.window?.orderOut(nil); self.gate.asks.first.map(self.show) } }; if demo == "menu" { window?.orderOut(nil); toggleMenu() }; if let picture { Task { await photograph(to: picture) } } }
+        if let demo { Demo.play(demo, gate, desk); open(); window.map { Demo.act(demo, $0) }; if Demo.isPopup(demo) { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.window?.orderOut(nil); self.gate.asks.first.map(self.show) } }; if demo == "menu" { window?.orderOut(nil); toggleMenu() }; if let picture { Task { await photograph(to: picture) } } }
         // Opening the app shows its window, unless a helper, an update or the login opened it.
         else if gate.team.isEmpty || !(CommandLine.arguments.contains("quiet") || atLogin) { open() }
     }
+    /// Every few minutes: old versions go to the Trash, what's older than 30 days is cleared, and ways in that nobody uses are taken back.
+    private func care() {
+        tools.sweep()
+        if caredFor.timeIntervalSinceNow < -21_600 { caredFor = .now; gate.forgetOldWays() }
+    }
+    /// So the next version can go back to this one.
+    private func keepThisVersion() {
+        let folder = gate.folder, here = Bundle.main.bundlePath
+        guard here == Home.place, !FileManager.default.fileExists(atPath: "\(folder)/Versions/MacBridge \(Desk.version).app") else { return }
+        Task.detached(priority: .utility) { try? Release.store(here, folder: folder) }
+    }
+    func applicationWillTerminate(_ n: Notification) { if demo == nil { tools?.sweep(closing: true) } }
     /// True when macOS opened MacBridge by itself after the owner logged in.
     private var atLogin: Bool { NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem) }
     func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -67,9 +80,9 @@ import SwiftUI
 
     /// Demo only: saves a picture of its own window, for the README and for checking the look.
     private func photograph(to path: String) async {
-        try? await Task.sleep(for: .seconds(demo == "gate" ? 7.5 : 3.5))
-        if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess() }
-        let mine = [popup, menu, window].compactMap { $0 }.first { $0.isVisible }
+        try? await Task.sleep(for: .seconds(demo == "gate" ? 7.5 : 4))
+        guard CGPreflightScreenCaptureAccess() else { NSApp.terminate(nil); return }       // never asks: a picture isn't worth a pop-up
+        let mine = [card, popup, menu, window?.attachedSheet, window].compactMap { $0 }.first { $0.isVisible }
         if let mine, let all = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false), let w = all.windows.first(where: { $0.windowID == CGWindowID(mine.windowNumber) }) {
             let c = SCStreamConfiguration(); c.width = Int(w.frame.width * 2); c.height = Int(w.frame.height * 2); c.showsCursor = false; c.ignoreShadowsSingleWindow = true
             if let i = try? await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: w), configuration: c) { try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path)) }
@@ -79,13 +92,18 @@ import SwiftUI
 
     // MARK: Touch ID
 
-    /// True only after a real finger, or the Mac's password when Touch ID can't be used right now.
+    /// True only after a real finger, read on our own card. A Mac without a sensor that works asks for its password in macOS's own window.
     private func finger(_ why: String) async -> Bool {
-        if demo != nil { try? await Task.sleep(for: .seconds(1.1)); return true }
-        let c = LAContext(); c.localizedFallbackTitle = ""
-        var e: NSError?
-        let touch = c.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &e)
-        return (try? await c.evaluatePolicy(touch ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication, localizedReason: why)) ?? false
+        if demo != nil, demo != "touch" { try? await Task.sleep(for: .seconds(1.1)); return true }
+        guard card == nil else { return false }
+        guard demo != nil || LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else { return await Desk.macOS(why) }
+        closeMenu(); let p = Panel(TouchPanel().environment(desk), size: TouchPanel.size, corner: 22), was = NSApp.keyWindow, s = TouchPanel.size
+        let over = [popup, window].compactMap { $0 }.first { $0.isVisible && !$0.isMiniaturized }?.frame ?? NSScreen.main?.visibleFrame ?? .zero
+        p.setFrameOrigin(NSPoint(x: over.midX - s.width / 2, y: over.midY - s.height / 2)); p.onKey = { [weak self] in self?.desk.ownActive = $0 }; card = p
+        if picture != nil { p.orderBack(nil) } else { p.makeKeyAndOrderFront(nil); p.makeFirstResponder(nil) }
+        let ok = await desk.finger(why); p.onKey = { _ in }; p.orderOut(nil); card = nil; if was?.isVisible == true { was?.makeKey() }
+        if popup == nil, let next = gate.asks.first { show(next) }      // it came in while the card was open
+        return ok
     }
 
     // MARK: Is the owner there?
@@ -110,6 +128,7 @@ import SwiftUI
             w.contentView = Fit(h); w.setContentSize(NSSize(width: 1180, height: 760)); w.center(); window = w
             w.collectionBehavior = .fullScreenPrimary      // the green button
         }
+        if picture != nil { window?.orderBack(nil); window?.makeFirstResponder(nil); return }      // taking pictures never gets in the way
         NSApp.setActivationPolicy(.regular); NSApp.activate(); window?.makeKeyAndOrderFront(nil); window?.makeFirstResponder(nil)
         if popup != nil { closePopup() }
     }
@@ -122,14 +141,15 @@ import SwiftUI
 
     private func show(_ a: Ask) {
         drawIcon()
-        if gate.away || demo.map({ $0 != "ask" && $0 != "long" }) == true { return }
-        NSSound(named: "Glass")?.play()
+        if gate.away || demo.map({ !Demo.isPopup($0) }) == true { return }
+        if picture == nil { NSSound(named: "Glass")?.play() }
+        if card != nil { return }
         if let window, window.isKeyWindow { desk.page = .gate; return }
         guard popup == nil else { return }
         popupAsk = a; desk.popupOpen = true; desk.stopListening()
-        let p = Panel(AskPanel(ask: a).environment(gate).environment(desk), size: NSSize(width: 620, height: 350), corner: 22)
+        let p = Panel(AskPanel(ask: a).environment(gate).environment(desk), size: AskPanel.size(a), corner: 22)
         p.allowsToolTipsWhenApplicationIsInactive = true      // rest the pointer on the text to read all of it
-        if let s = NSScreen.main?.visibleFrame { p.setFrameOrigin(NSPoint(x: s.midX - 310, y: s.maxY - 350 - 90)) }
+        if let s = NSScreen.main?.visibleFrame { p.setFrameOrigin(NSPoint(x: s.midX - AskPanel.size(a).width / 2, y: s.maxY - AskPanel.size(a).height - 80)) }
         p.onKey = { [weak self] in self?.desk.active = $0 }
         p.passesKeysOn = true; p.orderFrontRegardless(); popup = p; desk.active = false
         // macOS only reads a finger for the window that has the keyboard. So the pop-up takes it at a quiet moment,
