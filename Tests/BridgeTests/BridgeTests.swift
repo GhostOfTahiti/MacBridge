@@ -911,6 +911,14 @@ struct OneApp: Hands {
         try [a, b, again].map(\.json.line).reduce(Data(), { $0 + $1 + [10] }).write(to: URL(fileURLWithPath: g.folder + "/History/\(Keep.stamp(Keep.day, old)).jsonl"))
         #expect(g.day(old).map(\.agent) == ["Otis", "Juno"]); #expect(g.day(old)[0].count == 2); #expect(g.days().count == 1); #expect(g.day(.now).isEmpty)
         #expect(g.search("new LINES").map(\.agent) == ["Otis"]); #expect(g.search("juno email").count == 1); #expect(g.search("a", agent: "juno").map(\.agent) == ["Juno"]); #expect(g.search("nothing").isEmpty); #expect(g.deeds.isEmpty)
+        #expect(g.search("new LINES", cancelled: { true }).isEmpty)
+        // A search that is cancelled while a batch runs never publishes partial results. There is only one day in this fixture.
+        let checks = Box<Int>(); checks.value = 0
+        let partial = g.search("new LINES", cancelled: {
+            let n = (checks.value ?? 0) + 1; checks.value = n; return n >= 4
+        })
+        #expect(partial.isEmpty); #expect((checks.value ?? 0) >= 4)
+        #expect(g.search("new LINES").map(\.agent) == ["Otis"])
     }
 }
 
