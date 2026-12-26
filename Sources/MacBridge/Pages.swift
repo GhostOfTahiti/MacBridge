@@ -2,9 +2,17 @@ import AppKit
 import Bridge
 import ServiceManagement
 import SwiftUI
+import Synchronization
 import UniformTypeIdentifiers
 
 // MARK: History
+
+/// A search can run on several dispatch workers, so they share the view's cancellation state.
+private final class HistoryRead: Sendable {
+    private let stopped = Mutex(false)
+    var cancelled: Bool { stopped.withLock { $0 } }
+    func cancel() { stopped.withLock { $0 = true } }
+}
 
 struct HistoryPage: View {
     @Environment(Gate.self) private var gate; @Environment(Desk.self) private var desk
@@ -54,8 +62,13 @@ struct HistoryPage: View {
             .task(id: "\(day) \(desk.words)") {
                 guard looking || !isToday else { found = []; return }
                 if looking { try? await Task.sleep(for: .milliseconds(250)); if Task.isCancelled { return } }
-                let g = gate, w = desk.words, d = day, search = looking
-                let r = await Task.detached { search ? g.search(w) : g.day(d) }.value
+                let g = gate, w = desk.words, d = day, search = looking, stop = HistoryRead()
+                let r = await withTaskCancellationHandler {
+                    await Task.detached {
+                        guard !stop.cancelled else { return [Deed]() }
+                        return search ? g.search(w, cancelled: { stop.cancelled }) : g.day(d)
+                    }.value
+                } onCancel: { stop.cancel() }
                 if !Task.isCancelled { found = r }
             }
     }

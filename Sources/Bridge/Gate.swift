@@ -189,14 +189,18 @@ public struct Time: Sendable {
         Files.names(folder + "/History").sorted(by: >).compactMap { n in var t = tm(); t.tm_isdst = -1; return n.hasSuffix(".jsonl") && strptime(n, Keep.day, &t) != nil ? Date(timeIntervalSince1970: Double(mktime(&t))) : nil }
     }
     /// Looks through every day, newest first, until it has enough. Several days at once.
-    public nonisolated func search(_ words: String, agent: String? = nil, most: Int = 300) -> [Deed] {
+    public nonisolated func search(_ words: String, agent: String? = nil, most: Int = 300, cancelled: @Sendable () -> Bool = { false }) -> [Deed] {
+        guard !cancelled() else { return [] }
         let want = words.split(whereSeparator: \.isWhitespace).map(String.init), files = days().map(historyFile), who = agent.map(Places.fold); var out: [Deed] = []
         for from in stride(from: 0, to: files.count, by: 32) where out.count < most {
+            guard !cancelled() else { return [] }
             let some = files[from..<min(files.count, from + 32)], found = Box<[Int: [Deed]]>(); found.value = [:]; let lock = NSLock()
             DispatchQueue.concurrentPerform(iterations: some.count) { i in
+                guard !cancelled() else { return }
                 let d = Gate.read(some[from + i], having: want).filter { x in (who == nil || who == Places.fold(x.agent)) && want.allSatisfy { "\(x.agent) \(x.what) \(x.detail)".localizedCaseInsensitiveContains($0) } }
                 if !d.isEmpty { lock.withLock { found.value?[i] = d } }
             }
+            guard !cancelled() else { return [] }
             out += some.indices.flatMap { found.value?[$0 - from] ?? [] }
         }
         return Array(out.prefix(most))
