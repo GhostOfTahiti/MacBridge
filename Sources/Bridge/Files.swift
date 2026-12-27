@@ -39,7 +39,9 @@ enum Files {
         }
         let kind = (path as NSString).pathExtension.lowercased(), isPicture = ["png", "jpg", "jpeg", "gif", "webp", "heic", "tiff", "bmp"].contains(kind); var d = try contents(path, most: isPicture || kind == "pdf" ? 1 << 31 : 50_000_000)
         if isPicture { return try picture(d) }
-        if kind == "pdf" { d = Data((PDFDocument(data: d)?.string ?? "").utf8) } else if d.prefix(8000).contains(0) { throw Refusal("That isn't a text file (\(d.count) bytes).") }
+        if kind == "pdf" { d = Data((PDFDocument(data: d)?.string ?? "").utf8) }
+        else if kind == "xlsx" { d = Data(try Workbook.table(d).utf8) }
+        else if d.prefix(8000).contains(0) { throw Refusal("That isn't a text file (\(d.count) bytes).") }
         // Only the part that's asked for becomes text. The rest is just counted.
         let first = max(from, 1) - 1, last = first.addingReportingOverflow(max(lines, 1)); var all = 1, a = first == 0 ? 0 : d.count, b = d.count
         let end = last.overflow ? Int.max : last.partialValue

@@ -56,7 +56,7 @@ public struct Toolbox: Sendable {
     private static let why = text("Only for things that need the owner's OK: who asked for it and why, in one plain sentence")
 
     static let all: [JSON] = [
-        tool("read", "Read files, folders, PDFs and pictures.", ["paths": list("Files or folders"), "from": number("First line, for long files"), "lines": number("How many lines (default 2000)"), "why": why], needs: ["paths"], reads: true),
+        tool("read", "Read files, folders, PDFs, pictures and Excel tables (.xlsx, saved values only).", ["paths": list("Files or folders"), "from": number("First line, for long files"), "lines": number("How many lines (default 2000)"), "why": why], needs: ["paths"], reads: true),
         tool("find", "Find files by name, or by the text in them.", ["folder": text("Where to look"), "name": text("Part of the file name"), "text": text("Text inside the files"), "why": why], needs: ["folder"], reads: true),
         tool("write", "Create a file, or replace one that you've read.", ["path": text("File"), "text": text("The whole new content"), "why": why], needs: ["path", "text"]),
         tool("edit", "Change part of a file. `old` must match the file exactly and appear once.", ["path": text("File"), "old": text("Text to replace"), "new": text("New text"), "all": flag("Replace every match"), "why": why], needs: ["path", "old", "new"]),
@@ -186,6 +186,7 @@ public struct Toolbox: Sendable {
         guard !Files.isFolder(p) else { throw Refusal("That's a folder.") }
         var old: Data?
         if let now = Files.version(p) {
+            guard !p.lowercased().hasSuffix(".xlsx") else { throw Refusal("Excel sheets can only be read here.") }
             let (seen, other) = await gate.seen(c.name, p); guard let seen else { throw Refusal("There's already a file there. Read it first, or use edit.") }
             guard seen == now else { throw Refusal(other ?? "The file changed since you read it. Read it again.") }
             old = try Files.contents(p, most: 1 << 31)
@@ -194,6 +195,7 @@ public struct Toolbox: Sendable {
     }
     private func edit(_ a: JSON, _ c: Caller) async throws -> [Content] {
         let p = c.places.full(try need(a, "path")), find = try need(a, "old"); guard let new = a["new"].string else { throw Refusal("`new` is missing.") }
+        guard !p.lowercased().hasSuffix(".xlsx") else { throw Refusal("Excel sheets can only be read here.") }
         try await c.pass(c.places.read(p), quote: base(p), note: "To change part of it", same: "read \(c.name) \(p)")
         guard let old = try? Files.contents(p), String(validating: old, as: UTF8.self) != nil else { throw Refusal("There's no text file at \(c.short(p)).") }
         let (text, n) = Files.replace(old, Data(find.utf8), Data(new.utf8))
