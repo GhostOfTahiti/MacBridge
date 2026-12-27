@@ -60,7 +60,7 @@ enum Wall {
 /// A running or finished command.
 final class Job: @unchecked Sendable {
     enum State: Sendable, Equatable { case running, done(Int32), stopped(String) }
-    let id: String, agent: String, started = Date.now
+    let id: String, agent: String
     private let lock = NSLock()
     private var pid: pid_t = 0, head = Data(), tail = Data(), dropped = 0, _state = State.running
     private var waiters: [CheckedContinuation<Void, Never>] = []

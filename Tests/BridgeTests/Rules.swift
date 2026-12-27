@@ -309,6 +309,16 @@ func forAll(_ times: Int, line: Int = #line, isolation: isolated (any Actor)? = 
 // MARK: Words
 
 @Suite struct WordRules {
+    /// A large command must keep both ends of its output and account for every omitted byte.
+    @Test func commandOutputStaysBounded() async throws {
+        try await forAll(8) { d, _ in
+            let count = 64_001 + d.upTo(100_000), job = Job(id: "output", agent: "Ann")
+            try job.start(["/usr/bin/printf", "a%0\(count)db", "0"], folder: "/", env: [:], seconds: 30) {}
+            await job.wait(30)
+            let expected = "a" + String(repeating: "0", count: 23_999) + "\n… \(count + 2 - 64_000) bytes left out …\n" + String(repeating: "0", count: 39_999) + "b"
+            return job.state == .done(0) && job.output == expected ? nil : "Incorrect output for \(count) digits"
+        }
+    }
     /// What MacBridge reads in a command is what zsh reads: the same words, the same files, or MacBridge says nothing.
     @Test func itReadsCommandsLikeZsh() async throws {
         let w = try await World(), pieces = ["a", "b", "1", "2", "3", "12", "ä", "/x", ".", "-", "=", ":", ",", "%", "@", "+", "*", "?", "~", "~/", "$HOME", "$HOME/", "\"", "'", "\\", " ", " ", " ", "  ", "\t", "\n", ";", "&&", "||", "|", "&", ">", ">>", "2>", "&>", "2>&1", "1>", "/dev/null", "#", "$", "`", "(", ")", "{", "}", "[", "]", "<", "!", "^", "c ", "c ", "\"$HOME/", "\\ ", "\\\n"]
@@ -320,7 +330,7 @@ func forAll(_ times: Int, line: Int = #line, isolation: isolated (any Actor)? = 
         try (all.map { $0.cmd + "\0" }.joined()).write(toFile: dir + "/list", atomically: true, encoding: .utf8)
         try #"""
         setopt noglob; HOME=/H; typeset -i n=0
-        c() { local o="<"; for a; do o+="[$a]"; done; print -rn -- "$o>"$'\x1e' >> "$L"; cat > /dev/null 2>&1 < /dev/null }
+        c() { local o="<"; for a; do o+="[$a]"; done; print -rn -- "$o>"$'\x1e' >> "$L"; : > /dev/null 2>&1 < /dev/null }
         cd "$1/x"; while IFS= read -r -d $'\0' cmd; do n+=1; mkdir "$1/x/$n"; cd "$1/x/$n"; L="$1/$n.log"; : > "$L"; ( eval "$cmd" ) > /dev/null 2>&1 < /dev/null; done < "$1/list"
         """#.write(toFile: dir + "/go.zsh", atomically: true, encoding: .utf8)
         let j = Job(id: "z", agent: "x"); try j.start(["/bin/zsh", "-f", dir + "/go.zsh", dir], folder: dir, env: ["PATH": "/usr/bin:/bin"], seconds: 600) {}; await j.wait(600)
@@ -349,7 +359,7 @@ func forAll(_ times: Int, line: Int = #line, isolation: isolated (any Actor)? = 
         try await forAll(25) { d, size in
             let n = UUID().uuidString.prefix(8), at = w.root + "/work/g\(n)", mark = w.root + "/outside/m\(n)", evil = w.root + "/outside/e\(n)"; try f.createDirectory(atPath: at + "/sub", withIntermediateDirectories: true)
             try "#!/bin/sh\ntouch \(mark)\ncat 2>/dev/null\nexit 0\n".write(toFile: evil, atomically: true, encoding: .utf8); chmod(evil, 0o755)
-            try await git("git init -q; \(me)echo a > a; git add a; git commit -qm a; git init -q --bare ../r\(n); git remote add origin https://github.com/some/thing.git; git config branch.main.remote origin", at)
+            try await git("git init -q; \(me)echo a > a; git add a; git commit -qm a; git remote add origin https://github.com/some/thing.git; git config branch.main.remote origin", at)
             if case let s = Surprise("git push", in: at, p), !s.starts.isEmpty || s.goes != ["some/thing"] { return "an ordinary project: \(s)" }
             let line = { (d: inout Dice) -> String in
                 let k = d.of([("core", "fsmonitor"), ("core", "hooksPath"), ("core", "sshCommand"), ("core", "pager"), ("diff", "external"), ("filter \"x\"", "clean"), ("credential", "helper"), ("gpg", "program"), ("include", "path"), ("core", "editor")]), head = d.chance(2) ? k.0 : k.0.replacingOccurrences(of: k.0.prefix(1), with: k.0.prefix(1).uppercased())

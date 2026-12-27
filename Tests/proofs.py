@@ -38,7 +38,7 @@ prove('paths: the folders around one place are around each other', Or(inside(b, 
 if len(sys.argv) > 1:
     w = json.load(open(sys.argv[1])); w['open'] = [w['library'] + '/' + x for x in w['open']]; w['support'], w['trash'] = [w['support']], [w['trash']]; P = String('path')
     def parse(t):
-        out, stack = None, []
+        stack = []
         for m in re.finditer(r'#?"((?:[^"\\]|\\.)*)"|([()])|([^\s()"]+)', t):
             if m[2] == '(': stack.append([])
             elif m[2] == ')':
