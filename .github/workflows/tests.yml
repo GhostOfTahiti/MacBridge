@@ -13,28 +13,13 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
-      # Only SDK modules are reusable. Compile, package and sign the app on every run.
-      - &image
-        id: sdk
-        run: echo "image=$ImageVersion" >> "$GITHUB_OUTPUT"
-      - &modules
-        uses: actions/cache@v6
-        if: steps.sdk.outputs.image != ''
-        with:
-          key: macos-26-${{ runner.arch }}-${{ steps.sdk.outputs.image }}-${{ github.job }}-sdk-v1
-          path: |
-            ${{ runner.temp }}/build/swift/*/*/ModuleCache
-            ${{ runner.temp }}/build/swift/out/ModuleCache.noindex
-            ${{ runner.temp }}/build/swift/out/SDKExplicitPrecompiledModules
-      - run: MACBRIDGE_BUILD="$RUNNER_TEMP/build" scripts/build.sh test-only "$WRANGLER_VERSION"
+      - run: MACBRIDGE_BUILD="$RUNNER_TEMP/build" scripts/build.sh test-only "${WRANGLER_VERSION:?}"
   release:
     name: Release build and signature
     runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
-      - *image
-      - *modules
       - run: MACBRIDGE_BUILD="$RUNNER_TEMP/build" scripts/build.sh
   address:
     name: Address

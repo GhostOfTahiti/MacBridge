@@ -361,6 +361,7 @@ func forAll(_ times: Int, line: Int = #line, isolation: isolated (any Actor)? = 
         let dir = w.root + "/outside/zsh"; try FileManager.default.createDirectory(atPath: dir + "/x", withIntermediateDirectories: true)
         try (all.map { $0.cmd + "\0" }.joined()).write(toFile: dir + "/list", atomically: true, encoding: .utf8)
         try #"""
+        zmodload -F zsh/files b:mkdir  # Avoid spawning mkdir for each generated command.
         setopt noglob; HOME=/H; typeset -i n=0
         c() { local o="<"; for a; do o+="[$a]"; done; print -rn -- "$o>"$'\x1e' >> "$L"; : > /dev/null 2>&1 < /dev/null }
         cd "$1/x"; while IFS= read -r -d $'\0' cmd; do n+=1; mkdir "$1/x/$n"; cd "$1/x/$n"; L="$1/$n.log"; : > "$L"; ( eval "$cmd" ) > /dev/null 2>&1 < /dev/null; done < "$1/list"
@@ -388,10 +389,14 @@ func forAll(_ times: Int, line: Int = #line, isolation: isolated (any Actor)? = 
         let w = try await World(), f = FileManager.default, p = await w.gate.places(for: "Ann"), home = w.root + "/home"
         func git(_ c: String, _ at: String) async throws { let j = Job(id: "g", agent: "x"); try j.start(["/bin/zsh", "-f", "-c", c], folder: at, env: ["PATH": "/usr/bin:/bin", "HOME": home, "GIT_CONFIG_NOSYSTEM": "1", "GIT_TEMPLATE_DIR": ""], seconds: 60) {}; await j.wait(60) }
         let me = "git config user.name a; git config user.email a@b.c; "; var ran: [String] = []
+        // Only the initial repository is shared. Each case changes its own copy.
+        let base = w.root + "/work/base"
+        try f.createDirectory(atPath: base + "/sub", withIntermediateDirectories: true)
+        try await git("git init -q; \(me)echo a > a; git add a; git commit -qm a; git remote add origin https://github.com/some/thing.git; git config branch.main.remote origin", base)
         try await forAll(25) { d, size in
-            let n = UUID().uuidString.prefix(8), at = w.root + "/work/g\(n)", mark = w.root + "/outside/m\(n)", evil = w.root + "/outside/e\(n)"; try f.createDirectory(atPath: at + "/sub", withIntermediateDirectories: true)
+            let n = UUID().uuidString.prefix(8), at = w.root + "/work/g\(n)", mark = w.root + "/outside/m\(n)", evil = w.root + "/outside/e\(n)"
+            try f.copyItem(atPath: base, toPath: at)
             try "#!/bin/sh\ntouch \(mark)\ncat 2>/dev/null\nexit 0\n".write(toFile: evil, atomically: true, encoding: .utf8); chmod(evil, 0o755)
-            try await git("git init -q; \(me)echo a > a; git add a; git commit -qm a; git remote add origin https://github.com/some/thing.git; git config branch.main.remote origin", at)
             if case let s = Surprise("git push", in: at, p), !s.starts.isEmpty || s.goes != ["some/thing"] { return "an ordinary project: \(s)" }
             let line = { (d: inout Dice) -> String in
                 let k = d.of([("core", "fsmonitor"), ("core", "hooksPath"), ("core", "sshCommand"), ("core", "pager"), ("diff", "external"), ("filter \"x\"", "clean"), ("credential", "helper"), ("gpg", "program"), ("include", "path"), ("core", "editor")]), head = d.chance(2) ? k.0 : k.0.replacingOccurrences(of: k.0.prefix(1), with: k.0.prefix(1).uppercased())
