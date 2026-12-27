@@ -17,8 +17,10 @@ case "${1:-}" in
   test) swift test $swift ;;
   test-only) swift test $swift; exit 0 ;;
 esac
-swift build -c release $swift
-bin="$(swift build -c release $swift --show-bin-path)"
+# Debug records embed the builder's local source and build paths in the app.
+release=(-c release -debug-info-format none $swift)
+swift build $release
+bin="$(swift build $release --show-bin-path)"
 
 new="$out/new/MacBridge.app"; rm -rf "$out/new"; mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources"
 cp "$bin/MacBridge" "$new/Contents/MacOS/"
