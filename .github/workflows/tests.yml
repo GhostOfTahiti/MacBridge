@@ -13,6 +13,21 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
+      # A fresh checkout changes timestamps. Only reuse SwiftPM work for identical inputs.
+      - &inputs
+        id: inputs
+        run: |
+          echo "image=$ImageVersion" >> "$GITHUB_OUTPUT"
+          touch -t 200101010000 Package.swift Sources/*/*.swift Tests/*/*.swift
+      - &compiler
+        uses: actions/cache@v6
+        if: steps.inputs.outputs.image != ''
+        with:
+          key: swiftpm-${{ github.job }}-${{ runner.arch }}-${{ steps.inputs.outputs.image }}-${{ hashFiles('Package.swift', 'Sources/**', 'Tests/**', 'scripts/build.sh', '.github/workflows/tests.yml') }}
+          path: |
+            ${{ runner.temp }}/build/swift
+            !${{ runner.temp }}/build/swift/*/*/MacBridge
+            !${{ runner.temp }}/build/swift/*/*/*.xctest
       - run: MACBRIDGE_BUILD="$RUNNER_TEMP/build" scripts/build.sh test-only "${WRANGLER_VERSION:?}"
   release:
     name: Release build and signature
@@ -20,6 +35,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
+      - *inputs
+      - *compiler
       - run: MACBRIDGE_BUILD="$RUNNER_TEMP/build" scripts/build.sh
   address:
     name: Address
