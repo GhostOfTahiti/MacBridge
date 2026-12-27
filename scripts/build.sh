@@ -15,7 +15,8 @@ old=/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk
 swift=(--scratch-path "$out/swift" --cache-path "$out/swift-cache")
 case "${1:-}" in
   test) swift test $swift ;;
-  test-only) swift test $swift; exit 0 ;;
+  # CI needs every test and assertion, but no editor index or debugger symbols.
+  test-only) swift test $swift --disable-index-store -debug-info-format none; exit 0 ;;
 esac
 # Debug records embed the builder's local source and build paths in the app.
 release=(-c release -debug-info-format none $swift)

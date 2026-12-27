@@ -13,6 +13,19 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
+      # Only SDK modules are reusable. Compile, package and sign the app on every run.
+      - &image
+        id: sdk
+        run: echo "image=$ImageVersion" >> "$GITHUB_OUTPUT"
+      - &modules
+        uses: actions/cache@v6
+        if: steps.sdk.outputs.image != ''
+        with:
+          key: macos-26-${{ runner.arch }}-${{ steps.sdk.outputs.image }}-${{ github.job }}-sdk-v1
+          path: |
+            ${{ runner.temp }}/build/swift/*/*/ModuleCache
+            ${{ runner.temp }}/build/swift/out/ModuleCache.noindex
+            ${{ runner.temp }}/build/swift/out/SDKExplicitPrecompiledModules
       - run: npm install --prefix "$RUNNER_TEMP/tools" --no-audit --no-fund "wrangler@$WRANGLER_VERSION"
       - run: MACBRIDGE_BUILD="$RUNNER_TEMP/build" WRANGLER="$RUNNER_TEMP/tools/node_modules/.bin/wrangler" scripts/build.sh test-only
   release:
@@ -21,17 +34,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
-      # Only SDK modules are reusable. Compile, package and sign the app on every run.
-      - id: sdk
-        run: echo "image=$ImageVersion" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
-        if: steps.sdk.outputs.image != ''
-        with:
-          key: macos-26-${{ runner.arch }}-${{ steps.sdk.outputs.image }}-sdk-v1
-          path: |
-            ${{ runner.temp }}/build/swift/*/release/ModuleCache
-            ${{ runner.temp }}/build/swift/out/ModuleCache.noindex
-            ${{ runner.temp }}/build/swift/out/SDKExplicitPrecompiledModules
+      - *image
+      - *modules
       - run: MACBRIDGE_BUILD="$RUNNER_TEMP/build" scripts/build.sh
   address:
     name: Address
