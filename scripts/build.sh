@@ -2,7 +2,7 @@
 # Builds MacBridge.app. Everything it makes goes in $MACBRIDGE_BUILD (default: .build), never in the source.
 #   scripts/build.sh           build
 #   scripts/build.sh test      run the tests first
-#   scripts/build.sh test-only CI runs the release build separately
+#   scripts/build.sh test-only [Wrangler version]   CI runs the release build separately
 #   scripts/build.sh install   build, then put it in /Applications and open it
 set -euo pipefail
 here="${0:A:h:h}"; out="${MACBRIDGE_BUILD:-}"
@@ -15,13 +15,24 @@ old=/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk
 swift=(--scratch-path "$out/swift" --cache-path "$out/swift-cache")
 case "${1:-}" in
   test) swift test $swift ;;
-  # CI needs every test and assertion, but no editor index or debugger symbols.
-  test-only) swift test $swift --disable-index-store -debug-info-format none; exit 0 ;;
+  test-only)
+    swift+=(--disable-index-store -debug-info-format none)
+    if [[ -n "${2:-}" ]]; then
+      # Build the entire suite while npm installs the relay, then require both.
+      npm install --prefix "$out/tools" --no-audit --no-fund "wrangler@$2" &
+      installPID=$!
+      swift build --build-tests $swift
+      wait "$installPID"
+      export WRANGLER="$out/tools/node_modules/.bin/wrangler"
+      [[ -x "$WRANGLER" ]] || exit 1
+      swift+=(--skip-build)
+    fi
+    swift test $swift
+    exit 0 ;;
 esac
 # Debug records embed the builder's local source and build paths in the app.
-release=(-c release -debug-info-format none $swift)
-swift build $release
-bin="$(swift build $release --show-bin-path)"
+swift build -c release -debug-info-format none $swift
+bin="$out/swift/release"
 
 new="$out/new/MacBridge.app"; rm -rf "$out/new"; mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources"
 cp "$bin/MacBridge" "$new/Contents/MacOS/"

@@ -26,8 +26,7 @@ jobs:
             ${{ runner.temp }}/build/swift/*/*/ModuleCache
             ${{ runner.temp }}/build/swift/out/ModuleCache.noindex
             ${{ runner.temp }}/build/swift/out/SDKExplicitPrecompiledModules
-      - run: npm install --prefix "$RUNNER_TEMP/tools" --no-audit --no-fund "wrangler@$WRANGLER_VERSION"
-      - run: MACBRIDGE_BUILD="$RUNNER_TEMP/build" WRANGLER="$RUNNER_TEMP/tools/node_modules/.bin/wrangler" scripts/build.sh test-only
+      - run: MACBRIDGE_BUILD="$RUNNER_TEMP/build" scripts/build.sh test-only "$WRANGLER_VERSION"
   release:
     name: Release build and signature
     runs-on: macos-26
