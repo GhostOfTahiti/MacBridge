@@ -2,21 +2,27 @@
 # Builds MacBridge.app. Everything it makes goes in $MACBRIDGE_BUILD (default: .build), never in the source.
 #   scripts/build.sh           build
 #   scripts/build.sh test      run the tests first
+#   scripts/build.sh test-only CI runs the release build separately
 #   scripts/build.sh install   build, then put it in /Applications and open it
 set -euo pipefail
-here="${0:A:h:h}"; [[ -f "$here/.local.env" ]] && source "$here/.local.env"; out="${MACBRIDGE_BUILD:-$here/.build}"; app="$out/MacBridge.app"
+here="${0:A:h:h}"; out="${MACBRIDGE_BUILD:-}"
+[[ -f "$here/.local.env" ]] && source "$here/.local.env"
+out="${out:-${MACBRIDGE_BUILD:-$here/.build}}"; app="$out/MacBridge.app"
 cd "$here"; mkdir -p "$out"
 # Apple's small developer kit can't build SwiftUI with its version 27 SDK. The version 26 one in the same kit works.
 old=/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk
 [[ "$(xcode-select -p)" == /Library/Developer/CommandLineTools && -d "$old" ]] && export SDKROOT="$old"
 swift=(--scratch-path "$out/swift" --cache-path "$out/swift-cache")
-[[ "${1:-}" == test ]] && swift test $swift
+case "${1:-}" in
+  test) swift test $swift ;;
+  test-only) swift test $swift; exit 0 ;;
+esac
 swift build -c release $swift
 bin="$(swift build -c release $swift --show-bin-path)"
 
 new="$out/new/MacBridge.app"; rm -rf "$out/new"; mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources"
 cp "$bin/MacBridge" "$new/Contents/MacOS/"
-cp -R Resources/Fonts Resources/*.png Resources/*.metal Resources/AppIcon.icns "$new/Contents/Resources/"
+cp -R Resources/Fonts Resources/{bar,logo,torii}.png Resources/{sand,water}.metal Resources/AppIcon.icns "$new/Contents/Resources/"
 sed "s/@VERSION@/$(<VERSION)/" Resources/Info.plist > "$new/Contents/Info.plist"
 
 # macOS remembers permissions by signature. scripts/signing.sh makes one that stays the same; without it the app still
@@ -25,6 +31,9 @@ sign="${MACBRIDGE_SIGNING:-$out/signing}"; key="$sign/signing.keychain-db"
 if [[ -f "$key" ]]; then
   security unlock-keychain -p "$(<"$sign/pass")" "$key"
   codesign --force --options runtime --timestamp=none --keychain "$key" --sign "MacBridge" --entitlements Resources/app.entitlements "$new"
+elif [[ -n "${MACBRIDGE_SIGNING:-}" ]]; then
+  print -u2 "The configured signing key is missing. Nothing was installed."
+  exit 1
 else
   codesign --force --options runtime --timestamp=none --sign - --entitlements Resources/app.entitlements "$new"
 fi
