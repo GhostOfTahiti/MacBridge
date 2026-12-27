@@ -136,6 +136,14 @@ public struct Toolbox: Sendable {
         /// Throwaway files in a Scratch folder don't need an old version kept.
         func scratch(_ p: String) -> Bool { p.contains("/Scratch/") }
         func short(_ p: String) -> String { places.short(p) }
+        /// Only existing captures. A new name, a restricted path or a permanent deletion stays exact.
+        func source(_ raw: String, changing: Bool = false) throws -> String {
+            let path = places.full(raw)
+            guard places.read(path) == .free, !(changing && scratch(path)) else { return path }
+            let file = try Files.capture(path)
+            if changing, file != path, places.write(path) != .free, places.write(file) != places.write(path) { return path }
+            return file
+        }
     }
     private func need(_ a: JSON, _ key: String) throws -> String { guard let s = a[key].string, !s.isEmpty else { throw Refusal("`\(key)` is missing.") }; return s }
     private func base(_ p: String) -> String { (p as NSString).lastPathComponent }
@@ -144,8 +152,8 @@ public struct Toolbox: Sendable {
     private func read(_ a: JSON, _ c: Caller) async throws -> [Content] {
         let paths = a["paths"].strings; guard !paths.isEmpty else { throw Refusal("`paths` is missing.") }
         var out: [Content] = [], seen: [String: Files.Version] = [:]
-        for raw in paths.prefix(30) {
-            let p = c.places.full(raw)
+        let resolved = try paths.prefix(30).map { try c.source($0) }
+        for p in resolved {
             try await c.pass(c.places.read(p), quote: base(p), note: "In \(c.short(up(p)))", same: "read \(c.name) \(p)")
             do {
                 seen[p] = Files.version(p)      // looked at first, so a change while it's being read is noticed later
@@ -153,7 +161,7 @@ public struct Toolbox: Sendable {
                 if case .text(let t) = r, paths.count > 1 { out.append(.text("=== \(c.short(p))\n\(t)")) } else { out.append(r) }
             } catch let e as Refusal { if paths.count == 1 { throw e }; out.append(.text("=== \(c.short(p))\n\(e)")) }
         }
-        let first = c.places.full(paths[0]), n = paths.count
+        let first = resolved[0], n = paths.count
         try await gate.finish(c, n == 1 ? "read \(base(first))" : "read \(n) files", "In \(c.places.place(first))", saw: seen); return out
     }
 
@@ -205,7 +213,7 @@ public struct Toolbox: Sendable {
     }
 
     private func move(_ a: JSON, _ c: Caller) async throws -> [Content] {
-        let from = c.places.full(try need(a, "from")), to = c.places.full(try need(a, "to")), same = Places.fold(from) == Places.fold(to)
+        let from = try c.source(need(a, "from"), changing: true), to = c.places.full(try need(a, "to")), same = Places.fold(from) == Places.fold(to)
         guard Files.isThere(from) else { throw Refusal("There's nothing at \(c.short(from)).") }
         guard same || !Files.isThere(to) else { throw Refusal("There's already something at \(c.short(to)). Give the full new path.") }
         guard same || !Places.inside(to, from) else { throw Refusal("A folder can't go inside itself.") }
@@ -216,7 +224,10 @@ public struct Toolbox: Sendable {
     }
 
     private func delete(_ a: JSON, _ c: Caller) async throws -> [Content] {
-        let paths = a["paths"].strings.map(c.places.full), forever = a["forever"].bool == true; guard !paths.isEmpty else { throw Refusal("`paths` is missing.") }
+        let forever = a["forever"].bool == true
+        let paths = try a["paths"].strings.map { forever ? c.places.full($0) : try c.source($0, changing: true) }
+        guard !paths.isEmpty else { throw Refusal("`paths` is missing.") }
+        guard Set(paths).count == paths.count else { throw Refusal("The same file was listed twice.") }
         for p in paths where !Files.isThere(p) { throw Refusal("There's nothing at \(c.short(p)).") }
         let may = paths.map(c.places.write), what = paths.count == 1 ? base(paths[0]) : "\(paths.count) things"
         for m in may { if case .never(let why) = m { throw Refusal(why) } }

@@ -29,6 +29,38 @@ func forAll(_ times: Int, line: Int = #line, isolation: isolated (any Actor)? = 
 // MARK: Places
 
 @Suite struct PlaceRules {
+    @Test func copiedCaptureNamesStayInOneFolder() async throws {
+        let w = try await World()
+        try await forAll(40) { d, _ in
+            let start = w.project + "/Screenshot \(UUID().uuidString) at \(1 + d.upTo(12)).12.53"
+            let end = d.of(["AM.png", "PM.jpg", "PM.mov", "AM.heic"]), plain = start + " " + end
+            let narrow = start + "\u{202f}" + end, other = start + "\u{a0}" + end
+            try Data([1]).write(to: URL(fileURLWithPath: narrow))
+            guard try Files.capture(plain) == narrow else { return "missed the only matching capture" }
+            try Data([2]).write(to: URL(fileURLWithPath: other))
+            guard (try? Files.capture(plain)) == nil else { return "guessed between similar names" }
+            try Data([3]).write(to: URL(fileURLWithPath: plain))
+            guard try Files.capture(plain) == plain else { return "ignored the exact name" }
+            try FileManager.default.createSymbolicLink(atPath: start + "link 2.03.04\u{202f}" + end, withDestinationPath: w.root + "/secret/key")
+            return (try? Files.capture(start + "link 2.03.04 " + end)) == nil ? nil : "accepted a link"
+        }
+    }
+
+    @Test func onlyReversibleCaptureChangesCanUseTheCopiedName() async throws {
+        let w = try await World(), start = w.project + "/Screen Recording at 3.28.26"
+        let stored = start + "\u{202f}PM.mov", copied = start + " PM.mov", target = w.project + "/saved.mov"
+        try Data("example".utf8).write(to: URL(fileURLWithPath: stored))
+        let read = try await w.call("read", ["paths": [.string(copied)]])
+        #expect(read == "example")
+        await #expect(throws: Refusal.self) { try await w.call("delete", ["paths": [.string(copied)], "forever": true]) }
+        await #expect(throws: Refusal.self) { try await w.call("delete", ["paths": [.string(copied), .string(stored)]]) }
+        #expect(Files.isThere(stored))
+        _ = try await w.call("move", ["from": .string(copied), "to": .string(target)])
+        #expect(Files.isThere(target))
+        _ = try await w.call("move", ["from": .string(target), "to": .string(stored)])
+        _ = try await w.call("delete", ["paths": [.string(copied)]])
+        #expect(!Files.isThere(stored) && w.trash.contains { $0.hasSuffix(": example") })
+    }
     /// The same file, written the way an agent could write it to get past a rule.
     static func otherWay(_ path: String, _ d: inout Dice, _ w: World) -> String {
         var p = path

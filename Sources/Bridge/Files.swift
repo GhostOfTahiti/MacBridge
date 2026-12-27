@@ -14,6 +14,23 @@ enum Files {
         return Version(node: s.st_ino, size: s.st_size, written: s.st_mtimespec.whole, changed: s.st_ctimespec.whole)
     }
     static func isThere(_ path: String) -> Bool { var s = stat(); return lstat(path, &s) == 0 }
+    /// Some apps replace the narrow space before AM or PM when copying a screenshot name.
+    /// Only try that one space in the same folder. Never follow a link or guess between files.
+    static func capture(_ path: String) throws -> String {
+        guard !isThere(path), errno == ENOENT,
+              let time = path.firstMatch(of: /[0-9]{1,2}[.:][0-9]{2}[.:][0-9]{2}([ \u{a0}\u{202f}])(?:AM|PM)\.(?:png|jpe?g|heic|tiff?|mov|mp4)$/.ignoresCase()) else { return path }
+        var found: String?
+        for space in [" ", "\u{a0}", "\u{202f}"] where space != time.1 {
+            let other = path.replacingCharacters(in: time.1.startIndex..<time.1.endIndex, with: space)
+            var s = stat()
+            if lstat(other, &s) != 0, errno == ENOENT { continue }
+            guard found == nil, s.st_mode & S_IFMT == S_IFREG, s.st_nlink == 1 else {
+                throw Refusal("Use the exact file name from the folder. The time in its name has a special space.")
+            }
+            found = other
+        }
+        return found ?? path
+    }
     static func isFolder(_ path: String) -> Bool { var s = stat(); return stat(path, &s) == 0 && s.st_mode & S_IFMT == S_IFDIR }
     /// What's in a folder, without the hidden things.
     static func names(_ folder: String) -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).filter { !$0.hasPrefix(".") } }
