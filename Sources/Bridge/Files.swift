@@ -66,7 +66,8 @@ enum Files {
             var i = 0; while i < p.count, let e = memchr(p.baseAddress! + i, 10, p.count - i) { i = p.baseAddress!.distance(to: UnsafeRawPointer(e)) + 1; if all == first { a = i }; if all == end { b = i - 1 }; all += 1 }
         }
         let start = min(first, all), part = a < b ? d[a..<b] : Data(), long = part.count > 100_000; var cut = part.prefix(100_000)
-        if long { while let c = cut.last, c & 0xC0 == 0x80 { cut.removeLast() }; cut.removeLast() }      // not in the middle of a letter
+        // Back up only when the first omitted byte continues a letter. Never remove from an empty slice.
+        if long { while !cut.isEmpty, part[cut.endIndex] & 0xC0 == 0x80 { cut.removeLast() } }
         return .text(String(decoding: cut, as: UTF8.self) + (long ? "\n… cut. Read fewer lines." : "") + (min(end, all) < all ? "\n… lines \(start + 1) to \(end) of \(all)" : ""))
     }
 

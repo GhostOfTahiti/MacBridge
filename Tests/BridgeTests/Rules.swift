@@ -456,6 +456,21 @@ func forAll(_ times: Int, line: Int = #line, isolation: isolated (any Actor)? = 
             return we && !they ? "takes \(bad.map { $0 }) and Apple doesn't" : nil
         }
     }
+    @Test func aLongLineKeepsEveryWholeLetter() async throws {
+        let w = try await World(), file = URL(fileURLWithPath: w.project + "/long.txt")
+        try await forAll(16) { d, _ in
+            let letter = d.of(["x", "é", "日", "🌙"]), count = 100_000 - d.upTo(5)
+            let text = String(repeating: "a", count: count) + letter + "123456"
+            try Data(text.utf8).write(to: file)
+            guard case .text(let read) = try Files.read(file.path, from: 1, lines: 1) else { return "not text" }
+            let bytes = count + letter.utf8.count > 100_000 ? count : 100_000
+            return read == String(decoding: text.utf8.prefix(bytes), as: UTF8.self) + "\n… cut. Read fewer lines." ? nil : "incorrect cut at \(count) and \(letter)"
+        }
+        try Data(repeating: 0x80, count: 100_001).write(to: file)
+        guard case .text(let read) = try Files.read(file.path, from: 1, lines: 1) else { Issue.record("not text"); return }
+        #expect(read.hasSuffix("Read fewer lines."))
+    }
+
     /// Part of a file, changed exactly as asked, down to the byte. And lines are lines, also in files from Windows.
     @Test func editsAreExact() async throws {
         let w = try await World(), f = w.project + "/e.txt"
