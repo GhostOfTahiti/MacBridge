@@ -498,7 +498,18 @@ func forAll(_ times: Int, line: Int = #line, isolation: isolated (any Actor)? = 
     /// History finds what a careful look at every line finds.
     @Test func searchingFindsEverything() async throws {
         let w = try await World(), g = w.gate, bits = ["Gate", "gate.swift", "É", "é", "\"x\"", "a/b", "\n", "日本", "tools", "Straße", "STRASSE", "1", "back\\slash"]; var all: [Deed] = [], d = Dice(firstSeed ?? 7)
-        for day in 0..<12 { var out = Data(); for i in 0..<40 { var x = Deed(agent: d.of(["Otis", "Juno"]), what: d.list(3) { $0.of(bits) }.joined(separator: " "), detail: d.list(3) { $0.of(bits) }.joined(separator: " ")); x.at = .now.addingTimeInterval(-86_400 * Double(day) - Double(i) / 100); all.append(x); out = x.json.line + [10] + out }; try out.write(to: URL(fileURLWithPath: g.folder + "/History/\(Keep.stamp(Keep.day, .now.addingTimeInterval(-86_400 * Double(day)))).jsonl")) }
+        // Keep entries in time order even if the test is paused between two writes.
+        let calendar = Calendar.current, noon = calendar.startOfDay(for: await w.clock.now).addingTimeInterval(43_200)
+        for day in 0..<12 {
+            let date = try #require(calendar.date(byAdding: .day, value: -day, to: noon))
+            var out = Data()
+            for i in 0..<40 {
+                var x = Deed(agent: d.of(["Otis", "Juno"]), what: d.list(3) { $0.of(bits) }.joined(separator: " "), detail: d.list(3) { $0.of(bits) }.joined(separator: " "))
+                x.at = date.addingTimeInterval(-Double(i) / 100)
+                all.append(x); out = x.json.line + [10] + out
+            }
+            try out.write(to: URL(fileURLWithPath: g.folder + "/History/\(Keep.stamp(Keep.day, date)).jsonl"))
+        }
         let every = all
         try await forAll(300) { d, _ in
             let words = d.list(2) { $0.of(bits + ["GATE", "TOOLS", "strasse", "otis", "nothing"]) }.joined(separator: " "), who = d.of([nil, "otis", "Juno"]), want = words.split(whereSeparator: \.isWhitespace)
