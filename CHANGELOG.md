@@ -1,10 +1,10 @@
 # Changelog
 
-## 1.1.5, 28-12-2026 (local only)
+## [1.1.5](https://github.com/GhostOfTahiti/MacBridge/releases/tag/v1.1.5), 28-12-2026
 - Copied screenshot and screen recording names work with different spaces before AM and PM. Reading, moving and sending to the Trash require one clear match. Deleting for good still needs the exact name.
 - Read saved values in ordinary Excel workbooks. MacBridge shows the sheet, cell addresses and any cached formula results. The text tools cannot overwrite an existing workbook.
 - Long text keeps the last complete letter that fits. Malformed text at the limit no longer risks a crash.
-- The local workflow separates tests from the release build. All checks still have to pass. Packaging uses the original artwork explicitly.
+- GitHub runs the Swift tests, relay tests and release build in parallel. All three must pass. Packaging uses the original artwork explicitly.
 
 ## 1.1.1, 24-12-2026
 - **Developers can do everything now, except see a secret.** An agent in your group Developers can ask to change MacBridge's own settings and the cards in your team. You read every line that goes and every line that comes. Then it takes **both**: your finger on the Mac, and after that your face on the phone. One without the other changes nothing.
