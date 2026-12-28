@@ -176,6 +176,7 @@ Sources/Bridge      the engine, no windows
   Team              the order of the cards, merging two, old ways in, the trump card
   Keep              safety copies, the Trash, and 30 days
   Tools, Files      what agents can do
+  Workbook          reading saved Excel values without changing the file
   Outside           the line to your own web address
   Phone             saying yes from a phone: joining, checking its signature, buzzing it
   Explain           what a command does, in plain words, without AI
@@ -187,6 +188,10 @@ relay               the address: one small program for Cloudflare
 Tests               break-in attempts, run on a pretend Mac
 ```
 
-With `WRANGLER=<path to wrangler>` the tests also cover the address, and `node --test relay/test.mjs` tries to break into it. `MacBridge demo` opens the app with made-up agents, `MacBridge demo fresh` as a new owner sees it. `MacBridge check 1.1.0` gets a published version the way Update does and says whether it would be taken. The switches in Setup are real even there. Settings for one Mac, such as `MACBRIDGE_BUILD` and `MACBRIDGE_SIGNING`, can go in `.local.env`, which stays out of Git. `scripts/knock.py` talks to a running MacBridge the way an agent does.
+Set `WRANGLER` to the Wrangler executable for both `scripts/build.sh test` and `node --test relay/test.mjs` to include the address checks. GitHub runs both suites and verifies a separate release build. All three checks must pass.
+
+`MacBridge check 1.1.5` downloads the release and checks whether Update would accept it without installing it. `MacBridge demo` opens the app with made-up agents. `MacBridge demo fresh` shows it as a new owner sees it. The switches in Setup are real even there.
+
+Settings for one Mac, such as `MACBRIDGE_BUILD` and `MACBRIDGE_SIGNING`, can go in `.local.env`, which stays out of Git.
 
 </details>
