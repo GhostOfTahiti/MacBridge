@@ -69,9 +69,12 @@ enum SigningStep: String {
         panel.makeFirstResponder(nil)
         if panel.isKeyWindow { read(request) }
         Task { @MainActor [weak self] in
-            guard let self, self.panel.isVisible, self.state.sensor == nil, !self.state.done else { return }
-            if !self.panel.isKeyWindow { self.panel.makeKey(); self.panel.makeFirstResponder(nil) }
-            if self.panel.isKeyWindow { self.read(request) }
+            for _ in 0..<40 {
+                guard let self, self.panel.isVisible, self.state.sensor == nil, !self.state.done else { return }
+                if !self.panel.isKeyWindow { self.panel.makeKey(); self.panel.makeFirstResponder(nil) }
+                if self.panel.isKeyWindow { self.read(request); return }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
         }
     }
 

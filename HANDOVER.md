@@ -1,15 +1,15 @@
 # Where MacBridge stands
 
-**Installed and published version** [1.1.5](https://github.com/GhostOfTahiti/MacBridge/releases/tag/v1.1.5). **Updated** 28-12-2026.
+**Installed and published version** [1.2.0](https://github.com/GhostOfTahiti/MacBridge/releases/tag/v1.2.0). **Updated** 28-12-2026.
 
-## 1.2.0 in local development
+## 1.2.0 checks
 
+- The clean [release checks](https://github.com/GhostOfTahiti/MacBridge/actions/runs/52225084292) passed on `6510ef7` (`Address`, `Swift tests`, `Release build and signature`, `App on macos-26`). The signed public ZIP uses the existing signing identity, passed `scripts/release.sh` certificate checks before and after extraction, and passed `MacBridge check 1.2.0`. Setup's rollback keeps 1.1.5.
 - Compared 26 offscreen pages with 1.1.0. Twenty-two matched pixel for pixel, including the Touch ID card. Three History captures differed in the time column, and the bottom of Setup showed the version change. The new `files`, `hour`, `folders`, `websites` and `chrome` previews matched their saved images. These checks used sample data and did not exercise live interactions.
 - Local checks passed for 187 Swift tests, eight relay tests and 19 proofs. A separate fixture used the 1.1.5 and 1.2.0 engines in both directions. Twelve sample links and one phone survived the upgrade. Revoking one link and the phone in 1.1.5 persisted on the next upgrade.
 - Chrome 159 passed a live local form test on macOS 27.3 using the 1.2.0 tool dispatcher and native controls with a disposable gate. Reading, duplicate-field refusal, Tab and Shift-Tab, exact single-line and multiline values, button submission, a link and two sensitive-field handoffs passed. The receiver checked the submitted text. This covered a local fixture, with a separate test process and synthetic approvals.
 - Chrome can omit windows on another desktop and report success for a press that does nothing. Direct reading can work there. Keyboard actions need the owner to bring the app forward. Chrome may omit the placeholder when a page supplies an accessibility label. Typing now requires a field identifier too. Sensitive-content detection remains heuristic.
 - Check real sites, discarded tabs and XBridge controls with the owner. Profile isolation and automatic tab groups remain outside this build. New regression tests cover interrupted migration, lost card identities, merge eligibility, active connections, independent file approvals and Chrome tab restoration.
-- Before release, compare the final pages with the locked references, try the new windows with the owner and test real Mac and phone approvals. Follow [release preparation](docs/releasing.md) with the existing identity. The initial signing migration stopped at the system prompt with the original password file intact. No install, restart, deployment or publication has taken place for 1.2.0.
 
 ## 1.1.5 checks
 - All 138 Swift tests passed locally on macOS 27.3 with Wrangler 4.177.0, plus all eight relay tests. The 130 earlier tests remain. New cases cover copied screenshot names, Excel tables, long lines and command output.
