@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0 · Unreleased
+- Guide agents to their work folders. Review related new files together or give one connection an hour in one folder.
+- Choose **MacBridge → Permissions** to protect a file, reserve a folder, review a moved folder or set website rules per agent.
+- Read and use accessible Chrome pages through macOS. A short notice identifies the agent. Sensitive steps go back to the owner.
+- Keep the stricter website rules when merging cards. A replacement agent must read a file before overwriting it.
+- Match app screenshots to their controls by window title and position. Decline a picture if the match is uncertain.
+- Check a clean test run, signing identity and ZIP before preparing a release. Protect the existing signing password through a separate owner-approved migration.
+
 ## [1.1.5](https://github.com/GhostOfTahiti/MacBridge/releases/tag/v1.1.5), 28-12-2026
 - Copied screenshot and screen recording names work with different spaces before AM and PM. Reading, moving and sending to the Trash require one clear match. Deleting for good still needs the exact name.
 - Read saved values in ordinary Excel workbooks. MacBridge shows the sheet, cell addresses and any cached formula results. The text tools cannot overwrite an existing workbook.

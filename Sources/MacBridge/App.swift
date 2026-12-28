@@ -12,13 +12,20 @@ import SwiftUI
     private var icon: NSStatusItem!, window: NSWindow?, menu: Panel?, popup: Panel?, popupAsk: Ask?, card: Panel?
     private var locked = false, clock: Timer?, chores: Timer?, outside: Any?
     private var tools: Toolbox!, caredFor = Date.distantPast
+    private var rules: NSWindow?, details: RequestDetails?
+    private let requests = NSMenu(title: "Request details")
 
     private let picture: String?
     init(demo: String?, picture: String?) { self.demo = demo; self.picture = picture }
 
     func applicationDidFinishLaunching(_ n: Notification) {
         if demo == nil, !Settle.down() { NSApp.terminate(nil); return }
-        Look.loadFonts(); _ = Focus.shared
+        Look.loadFonts()
+        if let demo, let picture, ["files", "hour", "folders", "websites", "chrome"].contains(demo) {
+            Demo.picture(demo, to: picture, desk: Desk(Demo.gate(demo), demo: true))
+            return
+        }
+        _ = Focus.shared
         if demo == nil, NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "").count > 1 { NSApp.terminate(nil); return }
         gate = demo.map(Demo.gate) ?? Gate()
         desk = Desk(gate, demo: demo != nil); desk.listens = demo == nil; desk.touch = { [weak self] why in await self?.finger(why) ?? false }
@@ -44,7 +51,7 @@ import SwiftUI
         for (name, on) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
             d.addObserver(forName: .init(name), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.locked = on; self?.presence() } }
         }
-        NSApp.mainMenu = Self.menuBar()
+        NSApp.mainMenu = menuBar()
         if let demo { Demo.play(demo, gate, desk); open(); window.map { Demo.act(demo, $0) }; if Demo.isPopup(demo) { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.window?.orderOut(nil); self.gate.asks.first.map(self.show) } }; if demo == "menu" { window?.orderOut(nil); toggleMenu() }; if let picture { Task { await photograph(to: picture) } } }
         // Opening the app shows its window, unless a helper, an update or the login opened it.
         else if gate.team.isEmpty || !(CommandLine.arguments.contains("quiet") || atLogin) { open() }
@@ -131,13 +138,64 @@ import SwiftUI
         if picture != nil { window?.orderBack(nil); window?.makeFirstResponder(nil); return }      // taking pictures never gets in the way
         NSApp.setActivationPolicy(.regular); NSApp.activate(); window?.makeKeyAndOrderFront(nil); window?.makeFirstResponder(nil)
         if popup != nil { closePopup() }
+        syncDetails()
     }
     func windowDidBecomeKey(_ n: Notification) { if popup == nil { desk.active = true } }
     func windowDidResignKey(_ n: Notification) { if popup == nil { desk.active = false } }
     // In full screen the bar with the three buttons would lie over our own.
     func windowWillEnterFullScreen(_ n: Notification) { window?.toolbar?.isVisible = false }
     func windowWillExitFullScreen(_ n: Notification) { window?.toolbar?.isVisible = true }
-    func windowWillClose(_ n: Notification) { NSApp.setActivationPolicy(.accessory) }
+    func windowWillClose(_ n: Notification) {
+        rules?.orderOut(nil); details?.orderOut(nil); details = nil
+        NSApp.setActivationPolicy(.accessory)
+    }
+
+    @objc private func permissions() {
+        if rules == nil {
+            let view = Permissions().environment(gate).environment(desk)
+            let w = NSWindow(contentViewController: NSHostingController(rootView: view))
+            w.title = "Permissions"; w.titlebarAppearsTransparent = true
+            w.styleMask = [.titled, .closable]; w.isReleasedWhenClosed = false
+            w.backgroundColor = NSColor(Look.night); w.appearance = NSAppearance(named: .darkAqua)
+            w.setContentSize(NSSize(width: 760, height: 507)); w.center(); rules = w
+        }
+        rules?.makeKeyAndOrderFront(nil)
+    }
+
+    // History can review several requests. A live sensor always belongs to just one.
+    private var reviewingHistory: Bool { popup == nil && desk.page == .history && window?.isVisible == true }
+
+    @objc private func review(_ item: NSMenuItem) {
+        guard let ask = item.representedObject as? Ask, gate.asks.contains(where: { $0 === ask }),
+              !gate.away, card == nil, reviewingHistory || (popupAsk ?? gate.asks.first) === ask else { return }
+        presentDetails(ask)
+    }
+
+    private func presentDetails(_ ask: Ask) {
+        details?.orderOut(nil)
+        let panel = RequestDetails(ask, desk: desk, beside: popup ?? window, popup: popup != nil)
+        details = panel
+        if popup != nil { panel.orderFrontRegardless() } else { panel.orderFront(nil) }
+    }
+
+    private func syncDetails() {
+        guard demo == nil else { return }
+        requests.removeAllItems()
+        let first = popupAsk ?? gate.asks.first
+        for (i, ask) in gate.asks.enumerated() where reviewingHistory || ask === first {
+            let item = requests.addItem(withTitle: "\(i + 1). \(ask.agent) · \(ask.title)", action: #selector(review(_:)), keyEquivalent: "")
+            item.target = self; item.representedObject = ask
+        }
+        let active = popup != nil || window?.isVisible == true && desk.page == .gate
+        if gate.away || details?.ask.answer != nil || !reviewingHistory && (!active || details?.ask !== first) {
+            details?.orderOut(nil); details = nil
+        }
+        guard !gate.away, card == nil, let first, first.answer == nil,
+              first.fileReview != nil || first.full.count > 4000,
+              active,
+              details?.ask !== first else { return }
+        presentDetails(first)
+    }
 
     private func show(_ a: Ask) {
         drawIcon()
@@ -152,6 +210,7 @@ import SwiftUI
         if let s = NSScreen.main?.visibleFrame { p.setFrameOrigin(NSPoint(x: s.midX - AskPanel.size(a).width / 2, y: s.maxY - AskPanel.size(a).height - 80)) }
         p.onKey = { [weak self] in self?.desk.active = $0 }
         p.passesKeysOn = true; p.orderFrontRegardless(); popup = p; desk.active = false
+        syncDetails()
         // macOS only reads a finger for the window that has the keyboard. So the pop-up takes it at a quiet moment,
         // hands every key on to the app the owner is in, and gives it back for passwords and dictation.
         Task { [weak self, weak p] in
@@ -170,7 +229,7 @@ import SwiftUI
             self.closePopup(); if let next = self.gate.asks.first { self.show(next) }
         }
     }
-    private func closePopup() { popup?.orderOut(nil); popup = nil; popupAsk = nil; desk.popupOpen = false; desk.active = window?.isKeyWindow ?? false }
+    private func closePopup() { details?.orderOut(nil); details = nil; popup?.orderOut(nil); popup = nil; popupAsk = nil; desk.popupOpen = false; desk.active = window?.isKeyWindow ?? false }
 
     @objc private func toggleMenu() {
         if menu != nil { return closeMenu() }
@@ -190,7 +249,7 @@ import SwiftUI
 
     /// Redraws the icon whenever the gate or the requests change.
     private func watch() {
-        withObservationTracking { _ = (gate.shut, gate.asks.count) } onChange: { [weak self] in Task { @MainActor in self?.drawIcon(); self?.watch() } }
+        withObservationTracking { _ = (gate.shut, gate.asks.count, gate.away, desk.page) } onChange: { [weak self] in Task { @MainActor in self?.drawIcon(); self?.syncDetails(); self?.watch() } }
     }
     /// The logo in its own colours, so it reads on a light and on a dark menu bar. The moon turns amber when
     /// somebody needs a yes, and grey behind a bar when the gate is shut.
@@ -206,9 +265,13 @@ import SwiftUI
         }
     }
 
-    private static func menuBar() -> NSMenu {
+    private func menuBar() -> NSMenu {
         let m = NSMenu(), a = NSMenuItem(), e = NSMenuItem(), w = NSMenuItem(); [a, e, w].forEach(m.addItem)
         a.submenu = NSMenu(); a.submenu?.addItem(withTitle: "Hide MacBridge", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"); a.submenu?.addItem(withTitle: "Close the window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "q")      // agents keep working
+        let settings = NSMenuItem(title: "Permissions…", action: #selector(permissions), keyEquivalent: ",")
+        settings.target = self; a.submenu?.insertItem(settings, at: 0)
+        let reader = NSMenuItem(title: "Request details", action: nil, keyEquivalent: "")
+        reader.submenu = requests; a.submenu?.insertItem(reader, at: 1)
         let stop = NSMenuItem(title: "Stop MacBridge and every agent", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"); stop.keyEquivalentModifierMask = [.command, .option]; a.submenu?.addItem(stop)
         e.submenu = NSMenu(title: "Edit"); for (t, s, k) in [("Cut", "cut:", "x"), ("Copy", "copy:", "c"), ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a")] { e.submenu?.addItem(withTitle: t, action: Selector(s), keyEquivalent: k) }
         w.submenu = NSMenu(title: "Window"); w.submenu?.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"); w.submenu?.addItem(withTitle: "Minimise", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")

@@ -1,9 +1,39 @@
 import AppKit
 import Bridge
+import SwiftUI
 
 /// `MacBridge demo <page>`: made-up agents in a throwaway folder, for pictures and for trying the look.
 /// Pages: fresh fresh-team fresh-setup gate picked asking reading told shut touch ask plain long menu team double card new drag history waiting day search setup setup-end moved
 @MainActor enum Demo {
+    /// Render the new windows off screen without asking to record the display.
+    static func picture(_ page: String, to path: String, desk: Desk) {
+        let permissions = page == "folders" || page == "websites"
+        let size = permissions ? NSSize(width: 760, height: 507) : NSSize(width: 720, height: 480)
+        let content = Group {
+            if page == "chrome" {
+                VStack(alignment: .leading, spacing: 24) {
+                    Text("Working in Chrome").type(26, .bold)
+                    ChromeMark(note: "Ada · Searching the reading list", color: Color(hex: "#5B9DFF"))
+                    Text("Waiting for you").type(26, .bold).padding(.top, 22)
+                    ChromeMark(note: "Ada · Paused · Continue in Chrome", color: Color(hex: "#5B9DFF"))
+                }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Look.night)
+            } else if permissions { Permissions(websites: page == "websites") }
+            else { RequestContents(ask: FileReview.sample(hour: page == "hour")) }
+        }.environment(desk.gate).environment(desk).environment(\.colorScheme, .dark)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        let view = NSHostingView(rootView: content)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = view
+        window.setContentSize(size)
+        DispatchQueue.main.async {
+            view.layoutSubtreeIfNeeded()
+            guard let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(1) }
+            view.cacheDisplay(in: view.bounds, to: image)
+            guard let data = image.representation(using: .png, properties: [:]),
+                  (try? data.write(to: URL(fileURLWithPath: path))) != nil else { exit(1) }
+            withExtendedLifetime(window) { exit(0) }
+        }
+    }
     static func isPopup(_ page: String) -> Bool { ["ask", "plain", "long"].contains(page) }
     static func gate(_ page: String) -> Gate {
         let g = Gate(folder: NSTemporaryDirectory() + "MacBridge-demo-\(ProcessInfo.processInfo.processIdentifier)")
