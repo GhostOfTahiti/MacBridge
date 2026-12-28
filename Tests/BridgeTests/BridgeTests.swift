@@ -71,7 +71,7 @@ struct World {
 /// A Mac without any apps.
 struct NoHands: Hands {
     func find(_ app: String) async -> (name: String, id: String)? { nil }
-    func open(_ id: String, front: Bool) async throws -> String { "" }
+    func open(_ id: String) async throws -> String { "" }
     func label(_ id: String, _ element: String) async -> String? { nil }
     func look(_ id: String, picture: Bool) async throws -> [Content] { [] }
     func use(_ id: String, steps: [JSON], still: @Sendable () async throws -> Void) async throws -> [Content] { [] }
@@ -314,7 +314,7 @@ struct OneApp: Hands {
     /// `after` runs after every step, so a test can do something at exactly that moment.
     let did = Box<[JSON]>(); var after: @Sendable () async -> Void = {}
     func find(_ app: String) async -> (name: String, id: String)? { ("Paint", "paint") }
-    func open(_ id: String, front: Bool) async throws -> String { did.value = (did.value ?? []) + [front ? "front" : "behind"]; return front ? "It's in front now." : "It's open, behind the other windows." }
+    func open(_ id: String) async throws -> String { did.value = (did.value ?? []) + ["behind"]; return "It's open, behind the other windows." }
     func label(_ id: String, _ element: String) async -> String? { ["e1": "Send", "e2": "To"][element] }
     func look(_ id: String, picture: Bool) async throws -> [Content] { did.value = (did.value ?? []) + ["look"]; return [] }
     func use(_ id: String, steps: [JSON], still: @Sendable () async throws -> Void) async throws -> [Content] {
@@ -437,8 +437,8 @@ struct OneApp: Hands {
         try await g.turn("Somebody", "paint", "Paint")
         for (tool, a) in ways { #expect(try await w.call(tool, a).hasPrefix("Opened Paint")) }
         #expect(g.asks.isEmpty); #expect(app.did.value == [JSON](repeating: "behind", count: 5))
-        // In front only when that was asked for in so many words.
-        #expect(try await w.call("open", ["app": "Paint", "front": true]) == "Opened Paint. It's in front now."); #expect(app.did.value?.last == "front")
+        // Older clients can still send front. Only the owner can give the app focus.
+        #expect(try await w.call("open", ["app": "Paint", "front": true]) == "Opened Paint. It's open, behind the other windows."); #expect(app.did.value?.last == "behind")
         g.change("Ann/Agents") { $0.powers.remove(.apps) }; await #expect(throws: Refusal.self) { try await w.call("open", ["app": "Paint"]) }
     }
     /// Only a command that opens an app and does nothing else is taken for one.

@@ -6,7 +6,7 @@ private struct BrowserHands: Hands {
     let steps = Box<[String]>()
     let address: String
     func find(_ app: String) async -> (name: String, id: String)? { nil }
-    func open(_ id: String, front: Bool) async throws -> String { "" }
+    func open(_ id: String) async throws -> String { "" }
     func label(_ id: String, _ element: String) async -> String? { nil }
     func look(_ id: String, picture: Bool) async throws -> [Content] { [] }
     func use(_ id: String, steps: [JSON], still: @Sendable () async throws -> Void) async throws -> [Content] { [] }
@@ -59,6 +59,19 @@ private struct BrowserHands: Hands {
         #expect(hands.steps.value == ["address"])
     }
 
+    @Test func tabNavigationStaysOnTheApprovedSite() async throws {
+        let (w, hands, agent) = try fixture("https://example.test/form")
+        for action in ["next", "previous"] {
+            _ = try await w.call("chrome", ["action": .string(action), "tab":"1-2"])
+        }
+        #expect(hands.steps.value == ["address", "next", "address", "previous"])
+        try w.gate.setSiteRule(.never, origin: "https://example.test", for: agent)
+        for action in ["previous", "next", "key"] {
+            await #expect(throws: Refusal.self) { try await w.call("chrome", ["action": .string(action), "tab":"1-2", "key":"return"]) }
+        }
+        #expect(hands.steps.value == ["address", "next", "address", "previous", "address", "address"])
+    }
+
     @Test func revokingSourceCancelsDestinationGrant() async throws {
         let (w, hands, agent) = try fixture("https://example.test/work")
         let press = Task { try await w.call("chrome", ["action": "press", "name": "Next", "tab": "1-2"]) }
@@ -72,8 +85,8 @@ private struct BrowserHands: Hands {
 
     @Test func nativeFieldsAreUniqueAndPrivateStepsStop() throws {
         var page = WebPage()
-        _ = try page.add("AXTextField", "", "Search")
-        _ = try page.add("AXTextArea", "", "Search notes")
+        _ = try page.add("AXTextField", "", "Search", identifier: "q")
+        _ = try page.add("AXTextArea", "", "Search notes", identifier: "details")
         _ = try page.add("AXButton", "", "Search")
         #expect(try page.find("Search", field: true) == 0)
         #expect(try page.find("Search", field: false) == 2)

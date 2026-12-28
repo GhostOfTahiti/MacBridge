@@ -357,6 +357,18 @@ func forAll(_ times: Int, line: Int = #line, isolation: isolated (any Actor)? = 
         }
     }
 
+    @Test func chromeCanOmitTheRealPlaceholder() async throws {
+        try await forAll(32) { d, _ in
+            var page = WebPage()
+            let name = d.of(["Search notes", "Details", "Name"])
+            _ = try page.add(d.of(["AXTextField", "AXTextArea"]), "", name, otherNames: [name], identifier: d.of(["", " ", "\t"]))
+            do {
+                _ = try page.find(name, field: true)
+                return "accepted an unverified field with a repeated accessibility label"
+            } catch let e as Refusal { return e.description == WebPage.handoff.description ? nil : "missing handoff" }
+        }
+    }
+
     @Test func browserUsesTheWholeCaption() async throws {
         try await forAll(36) { d, _ in
             var page = WebPage()
@@ -635,6 +647,23 @@ func forAll(_ times: Int, line: Int = #line, isolation: isolated (any Actor)? = 
 // MARK: In front
 
 @Suite struct FrontRules {
+    @Test func chromeWindowsWithIdenticalBounds() async throws {
+        try await forAll(200) { d, _ in
+            let box = CGRect(x: d.upTo(50), y: 29, width: 1280, height: 803)
+            let title = "Search \(d.upTo(999))", target = WindowMatch(title, box)
+            let suffix = d.of(["", " - Google Chrome", " - Google Chrome - Test (Work)"])
+            let match = WindowMatch(title + suffix, box)
+            var windows = [WindowMatch(title + " results" + suffix, box), WindowMatch("", box),
+                           WindowMatch(title + suffix, box.offsetBy(dx: 10, dy: 0))]
+            let i = d.upTo(windows.count + 1)
+            guard target.chromeIndex(in: windows) == nil else { return "matched the wrong title or frame" }
+            windows.insert(match, at: i)
+            guard target.chromeIndex(in: windows) == i, target.chromeIndex(in: windows + [match]) == nil,
+                  WindowMatch("", box).chromeIndex(in: [match]) == nil else { return "selected an ambiguous Chrome window" }
+            return nil
+        }
+    }
+
     @Test func picturesBelongToTheWindowWithTheControls() async throws {
         try await forAll(500) { d, _ in
             let frame = CGRect(x: d.upTo(200), y: d.upTo(200), width: 320, height: 240)

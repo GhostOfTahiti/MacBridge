@@ -4,8 +4,8 @@ import Foundation
 public protocol Hands: Sendable {
     /// The app's real name and bundle id, if it's installed or open.
     func find(_ app: String) async -> (name: String, id: String)?
-    /// Opens an installed app behind the owner's windows, or in front when the owner asked for that, and says how it went.
-    func open(_ id: String, front: Bool) async throws -> String
+    /// Opens an installed app without activating it.
+    func open(_ id: String) async throws -> String
     /// The words on element `e12` from the last look.
     func label(_ id: String, _ element: String) async -> String?
     func look(_ id: String, picture: Bool) async throws -> [Content]
@@ -68,10 +68,10 @@ public struct Toolbox: Sendable {
             """, ["command": text("The command"), "folder": text("Folder to run in"), "changes": flag("It changes files (default false)"), "internet": flag("It needs the internet (default false)"),
                   "outside": flag("Run without the wall. Asks the owner, so only when the wall really blocks it"), "minutes": number("Time limit (default 10, at most 120)"), "why": why], needs: ["command", "folder", "doing"]),
         tool("wait", "Get the result of a ticket: a long command, or something the owner hasn't answered yet.", ["ticket": text("The ticket"), "stop": flag("Stop it instead")], needs: ["ticket"], reads: true),
-        tool("open", "Open a Mac app. One quick call, and nothing else is needed. It opens behind what the owner is doing. Set `front` only when the owner said to bring it to the front. To work in an app yourself, use `look`.", ["app": text("App name"), "front": flag("The owner asked to have it in front (default false)"), "why": why], needs: ["app"]),
+        tool("open", "Open a Mac app. One quick call, and nothing else is needed. It opens behind what the owner is doing. Only the owner brings it to the front. To work in an app yourself, use `look`.", ["app": text("App name"), "why": why], needs: ["app"]),
         tool("look", "See a Mac app: a picture of its window and a numbered list of its buttons, fields and text. Opens it if it isn't open, and works while it's in the background.", ["app": text("App name"), "picture": flag("Include a picture (default true)"), "why": why], needs: ["app"], reads: true),
-        tool("use", "Use a Mac app. Steps run in order: {press: \"e12\" or a button's name}, {type: \"text\", into: \"e7\"}, {key: \"cmd+s\"}, {menu: \"File > Export\"}, {scroll: \"e3\", by: 5}, {wait: 1}. Look first.", ["app": text("App name"), "steps": ["type": "array", "items": ["type": "object"]], "why": why], needs: ["app", "steps"]),
-        tool("chrome", "Use the owner's Chrome. Reading or using a page selects its tab. Actions: tabs (only sites always allowed for you), open (url), read (tab), press (tab, name), type (tab, into, text), close (tab).", ["action": ["type": "string", "enum": ["tabs", "open", "read", "press", "type", "close"]], "tab": text("Tab id from `tabs`"), "url": text("Address"), "name": text("The words on the button or link"), "into": text("The field's label"), "text": text("Text to type"), "why": why], needs: ["action"]),
+        tool("use", "Use a Mac app. Keys need the owner to focus the app. Steps run in order: {press: \"e12\" or a button's name}, {type: \"text\", into: \"e7\"}, {key: \"cmd+s\"}, {menu: \"File > Export\"}, {scroll: \"e3\", by: 5}, {wait: 1}. Look first.", ["app": text("App name"), "steps": ["type": "array", "items": ["type": "object"]], "why": why], needs: ["app", "steps"]),
+        tool("chrome", "Use the owner's Chrome. Leave the owner’s active tab alone. Actions: tabs (only sites always allowed for you), open (url), read (tab), press (tab, name), type (tab, into, text), next or previous (Tab or Shift-Tab in a focused tab), close (tab).", ["action": ["type": "string", "enum": ["tabs", "open", "read", "press", "type", "next", "previous", "close"]], "tab": text("Tab id from `tabs`"), "url": text("Address"), "name": text("The words on the button or link"), "into": text("The field's label"), "text": text("Text to type"), "why": why], needs: ["action"]),
         tool("workshop", "Only for agents that work on MacBridge itself. `status`: settings, team and what was refused lately. `history`: what was done on a day. `crashes`: the last crash reports. `own`: asks the owner to keep MacBridge's own folders for developers. `change`: changes MacBridge's settings or a card in the team, after the owner's finger on the Mac and face on the phone. It never shows keys.", ["what": ["type": "string", "enum": ["status", "history", "crashes", "own", "change"]], "day": text("For history, such as 2026-12-24 (default today)"), "paths": list("For own: every folder with MacBridge's code or builds"), "settings": ["type": "object", "description": "For change: whole lists of work or own folders, guarded or secret files and folders, assignments [{path,agent,mode}] with mode write or private; trash; seeing, pressing (true or false). Only what should be different"], "cards": ["type": "object", "description": "For change: {\"Ada\": {group, role, paused, powers: [Files, Terminal, Apps, Chrome], apps: [bundle ids]}}. To merge two cards, send only {\"Ada\": {mergeInto: \"Other name\"}}"], "why": why], needs: ["what"]),
         tool("team", "See who's working where on this Mac, so you don't get in each other's way.", [:], reads: true),
         tool("createFiles", "Create exactly these new text files in one existing folder. No replacements or subfolders.", [
@@ -110,7 +110,7 @@ public struct Toolbox: Sendable {
         case "move": return try await move(a, c)
         case "delete": return try await delete(a, c)
         case "run": return try await run(a, c, ticket: ticket)
-        case "open": return try await open(try need(a, "app"), front: a["front"].bool == true, c)
+        case "open": return try await open(try need(a, "app"), c)
         case "look", "use": return try await app(tool, a, c)
         case "chrome": return try await chrome(a, c)
         case "workshop": return try await workshop(a, c, maker)
@@ -274,7 +274,7 @@ public struct Toolbox: Sendable {
         let command = try need(a, "command")
         if a["outside"].bool == true, c.places.hasExclusions { throw Refusal("Some folders are off limits. Run this command inside the wall.") }
         // Most agents try this first when they're asked for an app. The wall would only say that the app doesn't exist, so it's simply opened, behind the owner's windows.
-        if let app = Explain.opens(command), c.me.powers.contains(.apps), await hands?.find(app) != nil { return try await open(app, front: false, c) }
+        if let app = Explain.opens(command), c.me.powers.contains(.apps), await hands?.find(app) != nil { return try await open(app, c) }
         let folder = c.places.full(try need(a, "folder"))
         try c.check(c.places.read(folder))
         guard Files.isFolder(folder) else { throw Refusal("There's no folder at \(c.short(folder)).") }
@@ -352,10 +352,10 @@ public struct Toolbox: Sendable {
         return app
     }
     /// Opening an app and nothing else: nothing is read or pressed, so it doesn't wait for another agent that works in it.
-    private func open(_ name: String, front: Bool, _ c: Caller) async throws -> [Content] {
+    private func open(_ name: String, _ c: Caller) async throws -> [Content] {
         guard let hands, c.settings.noPressing != true else { throw Refusal("\(c.settings.owner) switched off using apps for every agent.") }
         let app = try await known(name, hands); try await mayUse(app.id, app.name, "open", c); try await c.still()
-        let said = try await hands.open(app.id, front: front); await gate.done(c.name, "opened \(app.name)"); return [.text("Opened \(app.name). \(said)")]
+        let said = try await hands.open(app.id); await gate.done(c.name, "opened \(app.name)"); return [.text("Opened \(app.name). \(said)")]
     }
     private func app(_ tool: String, _ a: JSON, _ c: Caller) async throws -> [Content] {
         guard let hands else { throw Refusal("Apps aren't available here.") }
@@ -407,7 +407,7 @@ public struct Toolbox: Sendable {
     private func chrome(_ a: JSON, _ c: Caller) async throws -> [Content] {
         guard let hands else { throw Refusal("Chrome isn't available here.") }
         let action = try need(a, "action")
-        guard ["tabs", "open", "read", "press", "type", "close"].contains(action) else { throw Refusal("Unknown Chrome action.") }
+        guard ["tabs", "open", "read", "press", "type", "next", "previous", "close"].contains(action) else { throw Refusal("Unknown Chrome action.") }
         let reading = action == "read" || action == "tabs"
         guard (reading ? c.settings.noSeeing : c.settings.noPressing) != true else { throw Refusal("The owner switched off this kind of app access.") }
         try await mayUse("com.google.Chrome", "your Chrome", "use", c)

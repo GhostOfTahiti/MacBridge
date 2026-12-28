@@ -16,6 +16,8 @@ import SwiftUI
                     ChromeMark(note: "Ada · Searching the reading list", color: Color(hex: "#5B9DFF"))
                     Text("Waiting for you").type(26, .bold).padding(.top, 22)
                     ChromeMark(note: "Ada · Paused · Continue in Chrome", color: Color(hex: "#5B9DFF"))
+                    Text("When an app needs focus").type(26, .bold).padding(.top, 22)
+                    ChromeMark(note: "Click Google Chrome to continue.", color: Look.lilac)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Look.night)
             } else if permissions { Permissions(websites: page == "websites") }
             else { RequestContents(ask: FileReview.sample(hour: page == "hour")) }

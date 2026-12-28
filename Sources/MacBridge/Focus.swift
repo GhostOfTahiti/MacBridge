@@ -46,10 +46,12 @@ import Carbon
 
     /// An agent starts working in this app. If it jumps to the front by itself in the next moments, it goes back.
     func hold(_ id: String, _ seconds: Double) { watchKeys(); front.hold(id, seconds) }
-    /// The owner asked for this app. It comes to the front, unless the owner is typing: then it waits for a pause of a moment, and otherwise opens behind.
-    func bring(_ id: String) async -> Bool {
-        for _ in 0..<15 { if !Focus.ownerIsBusy { front.free(id); return true }; try? await Task.sleep(for: .milliseconds(100)) }
-        hold(id, 12); return false
+
+    static func needed(_ pid: pid_t) -> Refusal {
+        let name = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "the app"
+        let note = "Click \(name) to continue."
+        ChromeMark.notice(note)
+        return Refusal(note + " Wait for the owner, then check the target again.")
     }
 
     private func came(_ app: NSRunningApplication?) {

@@ -46,7 +46,7 @@ import Foundation
             for (site, rule) in approved where gate.siteRule(site, for: c.me) != rule { throw changed }
         }
 
-        let verbs = ["open": "opened a page in Chrome", "read": "read a page in Chrome", "press": "pressed a button in Chrome", "type": "typed in Chrome", "close": "closed a Chrome tab"]
+        let verbs = ["open": "opened a page in Chrome", "read": "read a page in Chrome", "press": "pressed a button in Chrome", "type": "typed in Chrome", "next": "moved forward in Chrome", "previous": "moved back in Chrome", "close": "closed a Chrome tab"]
         guard let verb = verbs[action] else { throw Refusal("Unknown Chrome action.") }
         let address: String
         if action == "open" {

@@ -37,28 +37,19 @@ actor MacHands: Hands {
         (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []).first { $0[kCGWindowLayer as String] as? Int == 0 && $0[kCGWindowAlpha as String] as? Double ?? 1 > 0.01 }?[kCGWindowOwnerPID as String] as? pid_t
     }
     /// Starts it, and is back as soon as its window is there.
-    private func start(_ u: URL, front: Bool) async throws -> (pid: pid_t, window: Bool) {
-        let c = NSWorkspace.OpenConfiguration(); c.activates = front
+    private func start(_ u: URL) async throws -> (pid: pid_t, window: Bool) {
+        let c = NSWorkspace.OpenConfiguration(); c.activates = false
         let pid = try await NSWorkspace.shared.openApplication(at: u, configuration: c).processIdentifier
-        if front { AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue) }
         var elsewhere = 0
         for _ in 0..<50 { let w = Self.windows(pid); elsewhere = w.isEmpty ? 0 : elsewhere + 1; if w.contains(true) || elsewhere > 8 { return (pid, true) }; try await Task.sleep(for: .milliseconds(50)) }
         return (pid, false)
     }
-    func open(_ id: String, front: Bool) async throws -> String {
+    func open(_ id: String) async throws -> String {
         guard let app = Self.place(id), app.installed else { throw Refusal("It isn't in an Applications folder, so agents can't open it.") }
-        var typing = false; if front { typing = await !Focus.shared.bring(id) } else { await Focus.shared.hold(id, 12) }
-        if !front || typing {
-            let r = try await start(app.url, front: false); return !r.window ? "It's starting, behind the other windows." : Self.top() == r.pid ? "It's open." : "It's open, behind the other windows\(typing ? ", because the owner was typing" : "")."
-        }
-        let r = try await start(app.url, front: true); guard r.window else { return "It's starting." }
-        // macOS doesn't always let one app bring another forward, so this looks, and says what's true.
-        for i in 0..<20 {
-            if Self.top() == r.pid { return "It's in front now." }
-            if i % 5 == 0 { NSRunningApplication(processIdentifier: r.pid)?.activate(); AXUIElementSetAttributeValue(AXUIElementCreateApplication(r.pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue) }
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        return "It's open, but behind the other windows."
+        await Focus.shared.hold(id, 12)
+        let r = try await start(app.url)
+        if !r.window { return "It's starting, behind the other windows." }
+        return Self.top() == r.pid ? "It's open." : "It's open, behind the other windows."
     }
     func label(_ id: String, _ element: String) async -> String? { things[id]?[element]?.label }
 
@@ -68,7 +59,7 @@ actor MacHands: Hands {
         if let p = running() { await Focus.shared.hold(id, 2); return p }
         await Focus.shared.hold(id, 12)                                  // some apps come forward long after they were opened
         guard let app = Self.place(id) else { throw Refusal("That app isn't installed.") }
-        let p = try await start(app.url, front: false).pid; try await Task.sleep(for: .milliseconds(200)); return p      // its window opens behind what the owner is doing
+        let p = try await start(app.url).pid; try await Task.sleep(for: .milliseconds(200)); return p      // its window opens behind what the owner is doing
     }
 
     // MARK: Looking
@@ -146,7 +137,7 @@ actor MacHands: Hands {
             do {
                 if let p = s["press"].string { try await press(try thing(id, p), pid) }
                 else if let t = s["type"].string { try await type(t, into: try s["into"].string.map { try thing(id, $0) }, pid) }
-                else if let k = s["key"].string { try key(k, pid) }
+                else if let k = s["key"].string { try await key(k, pid) }
                 else if let m = s["menu"].string { try menu(m, pid) }
                 else if let w = s["scroll"].string { try scroll(try thing(id, w), s["by"].int ?? 5, pid) }
                 else if let w = s["wait"].int { try await Task.sleep(for: .seconds(min(max(w, 0), 20))) }
@@ -168,18 +159,21 @@ actor MacHands: Hands {
         if AXUIElementPerformAction(t.element, kAXPressAction as CFString) == .success { return }
         // Some controls only understand a real click. It's sent to this app alone, never to whatever is in front.
         guard t.frame.width > 0 else { throw Refusal("it can't be pressed.") }
+        try await keyboard(pid)
         let at = CGPoint(x: t.frame.midX, y: t.frame.midY)
         for k in [CGEventType.leftMouseDown, .leftMouseUp] { CGEvent(mouseEventSource: nil, mouseType: k, mouseCursorPosition: at, mouseButton: .left)?.postToPid(pid); try await Task.sleep(for: .milliseconds(40)) }
     }
     private func type(_ text: String, into t: Thing?, _ pid: pid_t) async throws {
         if let t {
             guard !t.secret else { throw Refusal("agents never type passwords.") }
-            AXUIElementSetAttributeValue(t.element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+            if NSRunningApplication(processIdentifier: pid)?.isActive == true { AXUIElementSetAttributeValue(t.element, kAXFocusedAttribute as CFString, kCFBooleanTrue) }
             if AXUIElementSetAttributeValue(t.element, kAXSelectedTextAttribute as CFString, text as CFString) == .success, (get(t.element, kAXValueAttribute) as? String)?.contains(text) == true { return }
             if AXUIElementSetAttributeValue(t.element, kAXValueAttribute as CFString, text as CFString) == .success { return }
         }
         let units = Array(text.utf16)
         for at in stride(from: 0, to: units.count, by: 18) {
+            try await keyboard(pid)
+            if let t, get(t.element, kAXFocusedAttribute) as? Bool != true { throw Refusal("Select the field and try again.") }
             let part = Array(units[at..<min(at + 18, units.count)])
             for down in [true, false] { let e = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down); e?.keyboardSetUnicodeString(stringLength: part.count, unicodeString: part); e?.postToPid(pid) }
             try await Task.sleep(for: .milliseconds(12))
@@ -187,7 +181,13 @@ actor MacHands: Hands {
     }
     private static let codes: [String: CGKeyCode] = ["a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25, "7": 26, "-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44, "n": 45, "m": 46, ".": 47,
         "return": 36, "enter": 36, "tab": 48, "space": 49, "delete": 51, "escape": 53, "esc": 53, "left": 123, "right": 124, "down": 125, "up": 126, "home": 115, "end": 119, "pageup": 116, "pagedown": 121]
-    private func key(_ k: String, _ pid: pid_t) throws {
+    private func keyboard(_ pid: pid_t) async throws {
+        guard NSRunningApplication(processIdentifier: pid)?.isActive == true else { throw await Focus.needed(pid) }
+        if let e = element(get(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute)),
+           get(e, kAXSubroleAttribute) as? String == "AXSecureTextField" { throw Refusal("This step needs the owner.") }
+    }
+    private func key(_ k: String, _ pid: pid_t) async throws {
+        try await keyboard(pid)
         let parts = k.lowercased().split(separator: "+").map(String.init)
         guard let last = parts.last, let code = Self.codes[last] else { throw Refusal("there's no key called \"\(k)\".") }
         var f = CGEventFlags()
@@ -219,9 +219,11 @@ actor MacHands: Hands {
     private var targets: [String: Target] = [:]
 
     func chrome(_ action: String, _ a: JSON, still: @MainActor @Sendable () throws -> Void) async throws -> [Content] {
-        let page = ["inspect", "read", "press", "type"].contains(action)
+        let navigating = action == "next" || action == "previous"
+        let page = navigating || ["inspect", "read", "press", "type"].contains(action)
         if page && !AXIsProcessTrusted() { throw Refusal("Turn on “Press buttons in apps” in MacBridge Setup to use Chrome pages.") }
         let pid = try await process("com.google.Chrome")
+        if navigating || action == "press" { try await keyboard(pid) }
         let inspect = action == "inspect" || action == "read"
         let tab = a["tab"].string ?? "", url = a["url"].string ?? ""
         func metadata(_ step: String) async throws -> JSON {
@@ -230,6 +232,7 @@ actor MacHands: Hands {
             let args: JSON = ["action": .string(step), "tab": .string(tab), "url": .string(url)]
             let raw = try await script(Self.chromeScript, String(decoding: args.line, as: UTF8.self))
             guard let r = JSON.parse(Data(raw.utf8)) else { throw Refusal("Chrome gave no answer.") }
+            if r["focus"].bool == true { throw await Focus.needed(pid) }
             if let e = r["error"].string { throw Refusal(e) }
             return r
         }
@@ -244,10 +247,22 @@ actor MacHands: Hands {
         let box = CGRect(x: x, y: y, width: width, height: height)
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 2)
-        AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-        let windows = get(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
-        guard let index = WindowMatch("", box).index(in: windows.map({ WindowMatch("", frame($0)) })) else { throw changed }
+        var windows = get(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
+        // On another desktop Chrome can expose its main window but omit it from AXWindows.
+        if let main = element(get(app, kAXMainWindowAttribute)), !windows.contains(where: { CFEqual($0, main) }) {
+            windows.append(main)
+        }
+        let candidates = windows.map { WindowMatch(get($0, kAXTitleAttribute) as? String ?? "", frame($0)) }
+        guard let index = WindowMatch(title, box).chromeIndex(in: candidates) else {
+            if NSRunningApplication(processIdentifier: pid)?.isActive != true { throw await Focus.needed(pid) }
+            throw changed
+        }
         let window = windows[index]
+        func available() -> Bool {
+            (get(app, kAXWindowsAttribute) as? [AXUIElement] ?? []).contains { CFEqual(window, $0) }
+                && get(window, kAXMinimizedAttribute) as? Bool != true
+        }
+        if action != "read" && !available() { throw await Focus.needed(pid) }
         let agent = a["agent"].string ?? "", color = a["color"].string ?? ""
         func mark(_ rect: CGRect, paused: Bool) async {
             guard Self.top() == pid, let front = self.window(app), CFEqual(front, window) else { return }
@@ -260,6 +275,7 @@ actor MacHands: Hands {
             (area, data, handles) = try contents(window, url)
         } catch let error as Refusal {
             if error.description == WebPage.handoff.description { await mark(box, paused: true) }
+            else if !available() { throw await Focus.needed(pid) }
             throw error
         }
         guard try await metadata("verify") == info, address(area) == url else { throw changed }
@@ -268,7 +284,31 @@ actor MacHands: Hands {
             await mark(frame(area), paused: false)
             return [.text(title + "\n" + url + "\n\n" + data.summary)]
         }
-        guard let key = a["marker"].string, let name = a["into"].string ?? a["name"].string else { throw changed }
+        guard available() else { throw await Focus.needed(pid) }
+        func focused() -> AXUIElement? {
+            guard let active = element(get(app, kAXFocusedWindowAttribute)), CFEqual(active, window),
+                  let e = element(get(app, kAXFocusedUIElementAttribute)),
+                  CFEqual(e, area) || handles.contains(where: { CFEqual(e, $0) }) else { return nil }
+            return e
+        }
+        if navigating {
+            guard let before = focused() else { throw await Focus.needed(pid) }
+            try await key(action == "next" ? "tab" : "shift+tab", pid)
+            let end = ContinuousClock.now.advanced(by: .milliseconds(700))
+            while ContinuousClock.now < end {
+                try await Task.sleep(for: .milliseconds(30))
+                try await still()
+                try await keyboard(pid)
+                guard address(area) == url, let e = focused() else { throw changed }
+                if !CFEqual(before, e), let i = handles.firstIndex(where: { CFEqual($0, e) }) {
+                    var current = WebPage()
+                    guard try collect(e, attributes(e), in: &current), current.controls.first == data.controls[i] else { throw changed }
+                    return [.text("Focused “\(data.controls[i].name)”.")]
+                }
+            }
+            throw Refusal("Chrome didn’t confirm where focus moved. Check the page before continuing.")
+        }
+        guard let marker = a["marker"].string, let name = a["into"].string ?? a["name"].string else { throw changed }
         let i: Int
         do { i = try data.find(name, field: a["into"].string != nil) }
         catch let error as Refusal {
@@ -279,28 +319,52 @@ actor MacHands: Hands {
         guard get(e, kAXEnabledAttribute) as? Bool == true else { throw changed }
         if inspect {
             if targets.count >= 32 { targets.removeAll() }
-            targets[key] = Target(tab: tab, url: url, page: area, element: e, control: control)
+            targets[marker] = Target(tab: tab, url: url, page: area, element: e, control: control)
             await mark(frame(e), paused: false)
             let result: JSON = ["label": .string(control.name), "link": .string(control.link)]
             return [.text(String(decoding: result.line, as: UTF8.self))]
         }
-        guard let before = targets.removeValue(forKey: key), before.tab == tab, before.url == url,
+        guard let before = targets.removeValue(forKey: marker), before.tab == tab, before.url == url,
               before.control == control, CFEqual(before.page, area), CFEqual(before.element, e),
               control.name == a["label"].string, control.link == a["link"].string else { throw changed }
-        // The same native element can become a password field while the tab check is in flight.
+        // Chrome can acknowledge AXPress without acting. Use a single verified keystroke instead.
+        let pressing = action == "press" && !control.field
+        if pressing {
+            try await keyboard(pid)
+            guard let active = element(get(app, kAXFocusedWindowAttribute)), CFEqual(active, window) else { throw await Focus.needed(pid) }
+            if focused().map({ CFEqual($0, e) }) != true {
+                guard AXUIElementSetAttributeValue(e, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success else { throw changed }
+                let end = ContinuousClock.now.advanced(by: .milliseconds(500))
+                while focused().map({ CFEqual($0, e) }) != true {
+                    guard ContinuousClock.now < end else { throw changed }
+                    try await Task.sleep(for: .milliseconds(25))
+                }
+            }
+            try await still()
+        }
+        // The same native element can change while a tab or focus check is in flight.
         var fresh = WebPage()
         guard address(area) == url, try collect(e, attributes(e), in: &fresh),
               fresh.controls.first == control else { throw changed }
-        if action == "press", !control.field {
-            guard AXUIElementPerformAction(e, kAXPressAction as CFString) == .success else { throw Refusal("Chrome couldn't press that control.") }
-            return [.text("Pressed “\(control.name)”.")]
+        if pressing {
+            guard let current = focused(), CFEqual(current, e) else { throw changed }
+            try await key(control.role == "AXLink" ? "return" : "space", pid)
+            return [.text("Pressed “\(control.name)”. Read the page to confirm the result.")]
         }
         guard action == "type", control.field, let text = a["text"].string else { throw changed }
         // Address the exact element. Never send keystrokes to the focused app or change the clipboard.
         guard AXUIElementSetAttributeValue(e, kAXValueAttribute as CFString, text as CFString) == .success else {
             throw Refusal("Chrome doesn’t allow direct typing in that field.")
         }
-        guard get(e, kAXValueAttribute) as? String == text else { throw Refusal("Chrome didn’t confirm the text. Check before typing again.") }
+        // Chrome acknowledges the write before its accessibility tree catches up. Never type twice.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(1))
+        while get(e, kAXValueAttribute) as? String != text {
+            guard ContinuousClock.now < deadline, address(area) == url else {
+                throw Refusal("Chrome didn’t confirm the text. Check before typing again.")
+            }
+            try await Task.sleep(for: .milliseconds(40))
+            try await still()
+        }
         return [.text("Typed into “\(control.name)”.")]
     }
 
@@ -314,7 +378,7 @@ actor MacHands: Hands {
     private func address(_ e: AXUIElement) -> String? { (get(e, kAXURLAttribute) as? URL)?.absoluteString }
 
     private static let pageAttributes = [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
-                                         kAXPlaceholderValueAttribute, kAXChildrenAttribute, kAXHelpAttribute]
+                                         kAXPlaceholderValueAttribute, kAXChildrenAttribute, kAXHelpAttribute, "AXDOMIdentifier"]
     private func attributes(_ e: AXUIElement) throws -> [CFTypeRef] {
         var raw: CFArray?
         guard AXUIElementCopyMultipleAttributeValues(e, Self.pageAttributes as CFArray, [], &raw) == .success,
@@ -330,7 +394,7 @@ actor MacHands: Hands {
         let label = role == "AXStaticText" ? get(e, kAXValueAttribute) as? String ?? name : name
         let caption = role == "AXButton" ? get(e, kAXValueAttribute) as? String ?? "" : ""
         return try page.add(role, v[1] as? String ?? "", label, otherNames: Array(names.dropFirst()),
-                            caption: caption, link: role == "AXLink" ? address(e) ?? "" : "")
+                            caption: caption, link: role == "AXLink" ? address(e) ?? "" : "", identifier: v[7] as? String ?? "")
     }
     private func contents(_ window: AXUIElement, _ url: String) throws -> (AXUIElement, WebPage, [AXUIElement]) {
         let unavailable = Refusal("Chrome hasn’t shown one complete page yet. Read it again when it’s ready.")
@@ -392,9 +456,17 @@ actor MacHands: Hands {
         const changed = JSON.stringify({ error: 'The page changed. Please check again.' });
         if (o.t.url() !== a.url || !/^https?:/.test(a.url)) return changed;
         if (a.action === 'close') { o.t.close(); return JSON.stringify({ say: 'Closed.' }); }
-        if (a.action === 'select' && o.w.activeTabIndex() !== o.i + 1) o.w.activeTabIndex = o.i + 1;
+        if (a.action === 'select' && o.w.activeTabIndex() !== o.i + 1) {
+          if (c.frontmost()) return JSON.stringify({focus:true});
+          o.w.activeTabIndex = o.i + 1;
+        }
         const bounds = o.w.bounds(), title = o.t.title();
         if (o.w.id() + '-' + o.w.activeTab().id() !== a.tab || o.t.url() !== a.url) return changed;
+        if (c.windows().some(w => {
+          if (w.id() === o.w.id()) return false;
+          const b = w.bounds();
+          return ['x', 'y', 'width', 'height'].every(k => Math.abs(bounds[k] - b[k]) <= 1) && w.name() === title;
+        })) return changed;
         return JSON.stringify({ x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, title });
       } catch (e) {
         return JSON.stringify({ error: 'Chrome could not complete that step.' });
