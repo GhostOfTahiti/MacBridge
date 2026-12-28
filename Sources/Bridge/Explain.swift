@@ -81,7 +81,17 @@ enum Explain {
                 let number = has && bare && word.count == 1 && word.first!.isNumber && (x == ">" || next == ">")
                 if number, x == "&" || into != nil || word != "1" && word != "2" { return nil }
                 if x == ">" {
-                    if number { let n = word; word = ""; has = false; if next == "&" { guard i + 2 < c.count, "12".contains(c[i + 2]), i + 3 >= c.count || " \t\n;&|".contains(c[i + 3]) else { return nil }; i += 2; break }; into = n == "2" ? "2>" : ">" }
+                    if number {
+                        let n = word; word = ""; has = false
+                        if next == "&" {
+                            guard i + 2 < c.count, "12".contains(c[i + 2]) else { return nil }
+                            let rest = c[(i + 3)...]
+                            // zsh accepts 2>&1&& but rejects an adjacent 2>&1&> redirect.
+                            if let first = rest.first, !" \t\n;|".contains(first), !rest.starts(with: "&&") { return nil }
+                            i += 2; break
+                        }
+                        into = n == "2" ? "2>" : ">"
+                    }
                     else { guard end(), into == nil else { return nil }; into = ">" }
                     if next == ">" { into! += ">"; i += 1 }
                 }

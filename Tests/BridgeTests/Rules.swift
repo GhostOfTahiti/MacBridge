@@ -611,10 +611,24 @@ func forAll(_ times: Int, line: Int = #line, isolation: isolated (any Actor)? = 
     }
     /// What MacBridge reads in a command is what zsh reads: the same words, the same files, or MacBridge says nothing.
     @Test func itReadsCommandsLikeZsh() async throws {
+        try await forAll(24) { d, _ in
+            let redirect = "c \(d.of([1, 2]))>&\(d.of([1, 2]))"
+            let invalid = redirect + "&>" + d.of(["/dev/null", "log", "output"])
+            guard Explain.split(invalid) == nil else { return "accepted \(invalid)" }
+            return Explain.split(redirect + "&& c") == nil ? "lost a valid && after \(redirect)" : nil
+        }
         let w = try await World(), pieces = ["a", "b", "1", "2", "3", "12", "ä", "/x", ".", "-", "=", ":", ",", "%", "@", "+", "*", "?", "~", "~/", "$HOME", "$HOME/", "\"", "'", "\\", " ", " ", " ", "  ", "\t", "\n", ";", "&&", "||", "|", "&", ">", ">>", "2>", "&>", "2>&1", "1>", "/dev/null", "#", "$", "`", "(", ")", "{", "}", "[", "]", "<", "!", "^", "c ", "c ", "\"$HOME/", "\\ ", "\\\n"]
-        var all: [(cmd: String, parts: [Explain.Part])] = []
-        try await forAll(6_000) { d, size in let c = "c " + (0..<(1 + d.upTo(3 + size))).map { _ in d.of(pieces) }.joined(); if let p = Explain.split(c), p.allSatisfy({ $0.words.first == "c" }), !p.contains(where: { $0.how == "||" }) { all.append((c, p)) }; return nil }
-        #expect(all.count > 300)
+        var all: [(cmd: String, parts: [Explain.Part], seed: UInt64)] = []
+        try await forAll(6_000) { d, size in
+            // A replay has the seed but not the original round, so try every size.
+            for n in (firstSeed == nil ? size : 1)...size {
+                var dice = d
+                let c = "c " + (0..<(1 + dice.upTo(3 + n))).map { _ in dice.of(pieces) }.joined()
+                if let p = Explain.split(c), p.allSatisfy({ $0.words.first == "c" }), !p.contains(where: { $0.how == "||" }) { all.append((c, p, d.state)) }
+            }
+            return nil
+        }
+        if firstSeed == nil { #expect(all.count > 300) }
         // One zsh tries them all. `c` writes down what it was given, and files land in a folder of their own.
         let dir = w.root + "/outside/zsh"; try FileManager.default.createDirectory(atPath: dir + "/x", withIntermediateDirectories: true)
         try (all.map { $0.cmd + "\0" }.joined()).write(toFile: dir + "/list", atomically: true, encoding: .utf8)
@@ -633,8 +647,9 @@ func forAll(_ times: Int, line: Int = #line, isolation: isolated (any Actor)? = 
             let files = one.parts.compactMap { $0.file?.path }, made = Files.names("\(dir)/x/\(i + 1)")
             // Whatever zsh did was told. It may do less, when a file can't be written.
             var rest = want; for g in got { if let k = rest.firstIndex(of: g) { rest.remove(at: k) } else { rest.append("nothing of " + g) } }
-            if rest.contains(where: { $0.hasPrefix("nothing") }) || !rest.isEmpty && files.isEmpty { wrong.append("\(one.cmd.debugDescription): MacBridge reads \(want), zsh reads \(got)") }
-            else if let f = made.first(where: { m in !files.contains { ($0 as NSString).standardizingPath == m } }) { wrong.append("\(one.cmd.debugDescription) wrote \(f), MacBridge says \(files)") }
+            let label = "seed \(one.seed): \(one.cmd.debugDescription)"
+            if rest.contains(where: { $0.hasPrefix("nothing") }) || !rest.isEmpty && files.isEmpty { wrong.append("\(label): MacBridge reads \(want), zsh reads \(got)") }
+            else if let f = made.first(where: { m in !files.contains { ($0 as NSString).standardizingPath == m } }) { wrong.append("\(label) wrote \(f), MacBridge says \(files)") }
         }
         #expect(wrong.isEmpty, "\(wrong.count) of \(all.count): \(wrong.sorted { $0.count < $1.count }.prefix(8).joined(separator: " · "))")
     }
