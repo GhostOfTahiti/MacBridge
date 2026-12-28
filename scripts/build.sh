@@ -46,7 +46,7 @@ sed "s/@VERSION@/$(<VERSION)/" Resources/Info.plist > "$new/Contents/Info.plist"
 sign="${MACBRIDGE_SIGNING:-$out/signing}"; key="$sign/signing.keychain-db"
 if [[ -f "$key" ]]; then
   [[ ! -L "$key" && ! -e "$sign/pass" ]] || { echo "Check the signing identity and follow docs/releasing.md for migration."; exit 1; }
-  swift scripts/Signing.swift sign "${sign:A}" "$here/Resources/app.entitlements" "${new:A}"
+  MACBRIDGE_BUILD="$out" scripts/signer.sh sign "${sign:a}" "$here/Resources/app.entitlements" "${new:A}"
 elif [[ -n "${MACBRIDGE_SIGNING:-}" ]]; then
   print -u2 "The configured signing key is missing. Nothing was installed."
   exit 1

@@ -1,11 +1,11 @@
 #!/bin/zsh
-# Synthetic GitHub responses only. No credentials, network or signing.
+# Synthetic GitHub responses and a disposable ad hoc helper. No network or release identity.
 set -euo pipefail
 cd "${0:A:h:h}"
 mkdir -p "${MACBRIDGE_BUILD:?}"
 tmp="$(mktemp -d "$MACBRIDGE_BUILD/check.XXXXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
-swiftc -typecheck scripts/Signing.swift
+scripts/signer.sh check
 swiftc scripts/VerifyRun.swift -o "$tmp/verify"
 run='{"head_sha":"abc","head_branch":"main","event":"workflow_dispatch","status":"completed","conclusion":"success","path":".github/workflows/tests.yml","repository":{"full_name":"GhostOfTahiti/MacBridge"},"head_repository":{"full_name":"GhostOfTahiti/MacBridge"}}'
 print -r -- "$run" | "$tmp/verify" abc

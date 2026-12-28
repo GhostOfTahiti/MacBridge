@@ -1,6 +1,7 @@
 # Changelog
 
 ## 1.2.0 · Unreleased
+- Keep typing when a request appears. Click the moon when you're ready to use Touch ID. Retries stay on the same MacBridge card.
 - Guide agents to their work folders. Review related new files together or give one connection an hour in one folder. Changes to another agent no longer interrupt that decision.
 - Choose **MacBridge → Permissions** to protect a file, reserve a folder, review a moved folder or set website rules per agent.
 - Keep app windows behind your work. If a step needs the keyboard, a small notice asks you to click the app.
@@ -8,7 +9,7 @@
 - Keep stricter website rules and recent connections when merging cards. Skip merge suggestions for agents with reserved folders. A replacement agent must read a file before overwriting it.
 - Keep website blocks if an older version loses track of which card they belong to. Ask again before giving access.
 - Match app screenshots to their controls by window title and position. Decline a picture if the match is uncertain.
-- Check a clean test run, signing identity and ZIP before preparing a release. Protect the existing signing password through a separate owner-approved migration.
+- Check a clean test run, signing identity and ZIP before preparing a release. The MacBridge signing helper uses the same Touch ID card and app icon.
 
 ## [1.1.5](https://github.com/GhostOfTahiti/MacBridge/releases/tag/v1.1.5), 28-12-2026
 - Copied screenshot and screen recording names work with different spaces before AM and PM. Reading, moving and sending to the Trash require one clear match. Deleting for good still needs the exact name.

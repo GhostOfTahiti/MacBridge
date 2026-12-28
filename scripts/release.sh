@@ -10,7 +10,7 @@ changes="$(git status --porcelain --untracked-files=no)"
 curl -fsS --max-time 30 "https://api.github.com/repos/GhostOfTahiti/MacBridge/actions/runs/$1" | swift scripts/VerifyRun.swift "$commit"
 [[ -f .local.env ]] && source .local.env
 : "${MACBRIDGE_BUILD:?Choose a build folder}" "${MACBRIDGE_SIGNING:?Choose the existing signing identity}"
-export MACBRIDGE_SIGNING="${MACBRIDGE_SIGNING:A}"
+export MACBRIDGE_SIGNING="${MACBRIDGE_SIGNING:a}"
 mkdir -p "$MACBRIDGE_BUILD"
 work="$(mktemp -d "${MACBRIDGE_BUILD:A}/release.XXXXXXXX")"
 mkdir "$work/source"
