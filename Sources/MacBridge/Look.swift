@@ -1,8 +1,10 @@
 import AppKit
-import Bridge
 import SwiftUI
+#if !SIGNING
+import Bridge
 import UniformTypeIdentifiers
 import Vision
+#endif
 
 /// Colours, type and small parts, all in one place.
 enum Look {
@@ -53,6 +55,7 @@ extension View {
     func pressable() -> some View { pointerStyle(.link) }
 }
 
+#if !SIGNING
 /// Agent photos, read once from MacBridge's Photos folder.
 @MainActor enum Photos {
     private static var seen: [String: NSImage] = [:]
@@ -107,6 +110,7 @@ struct Coin: View {
         .accessibilityHidden(true)
     }
 }
+#endif
 
 /// Main: the one bright button. Quiet: everything else.
 struct Main: ButtonStyle {
@@ -160,10 +164,12 @@ func ago(_ d: Date) -> String {
     return m < 1 ? "now" : m < 60 ? "\(m) min" : m < 1440 ? "\(m / 60) h" : "\(m / 1440) d"
 }
 extension Date { var short: String { formatted(.dateTime.day().month(.abbreviated)) } }
+#if !SIGNING
 extension Gate {
     /// The card of an agent, or a plain one for somebody who isn't on the team.
     func face(_ name: String) -> Agent { agent(name) ?? Agent(name: name, role: "", group: "", color: "#F0AE55") }
 }
+#endif
 func clock(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
 extension NSOpenPanel {
     /// macOS's window for picking a file, held by the window it was asked from. On its own it could open out of sight, and then MacBridge waited for it and took no click any more.

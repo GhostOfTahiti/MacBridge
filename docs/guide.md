@@ -137,6 +137,8 @@ sequenceDiagram
     end
 ```
 
+When a request appears while you're typing, your keyboard stays with the app you're using. Review the request, click the moon when you're ready, then touch the sensor. Choose **Don't allow** to say no.
+
 At your Mac, no answer within five minutes counts as a no. When you're away, the request waits until you're back. Nothing risky runs without you.
 
 ## Reviewing files and websites in 1.2.0
@@ -163,7 +165,7 @@ Versions before 1.2.0 don’t understand website rules. If one saves your team, 
 
 - Agents in Codex, Claude, ChatGPT, Grok and Cursor have worked through it. Antigravity has its own button but hasn't been tried for real yet, and neither have other AIs that take a custom MCP server, such as Perplexity or Le Chat. If you try one, please say how it went.
 - Chrome was tested with a local form. Results on other sites depend on which controls they make accessible.
-- On a Mac without Touch ID, MacBridge asks for the Mac's password. That hasn't been tried on a Mac without a sensor yet. Macs with an Intel processor aren't supported.
+- Mac approvals need Touch ID. If the reader misses your finger, press the moon to try again on the same card. You can still use your paired phone for requests that offer it. Macs with an Intel processor aren't supported.
 - What MacBridge protects, and what it can't: see [SECURITY.md](../SECURITY.md).
 
 ## Build it yourself

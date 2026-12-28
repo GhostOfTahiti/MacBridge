@@ -1,7 +1,5 @@
 import AppKit
 import Bridge
-import Carbon
-@preconcurrency import LocalAuthentication
 @preconcurrency import ScreenCaptureKit
 import SwiftUI
 
@@ -19,6 +17,7 @@ import SwiftUI
     init(demo: String?, picture: String?) { self.demo = demo; self.picture = picture }
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        NSApp.applicationIconImage = Look.image("AppIcon.icns")
         if demo == nil, !Settle.down() { NSApp.terminate(nil); return }
         Look.loadFonts()
         if let demo, let picture, ["files", "hour", "folders", "websites", "chrome"].contains(demo) {
@@ -99,18 +98,21 @@ import SwiftUI
 
     // MARK: Touch ID
 
-    /// True only after a real finger, read on our own card. A Mac without a sensor that works asks for its password in macOS's own window.
+    /// Only the reader embedded in this card can accept a finger.
     private func finger(_ why: String) async -> Bool {
         if demo != nil, demo != "touch" { try? await Task.sleep(for: .seconds(1.1)); return true }
-        guard card == nil else { return false }
-        guard demo != nil || LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else { return await Desk.macOS(why) }
+        guard card == nil, !Task.isCancelled else { return false }
         closeMenu(); let p = Panel(TouchPanel().environment(desk), size: TouchPanel.size, corner: 22), was = NSApp.keyWindow, s = TouchPanel.size
         let over = [popup, window].compactMap { $0 }.first { $0.isVisible && !$0.isMiniaturized }?.frame ?? NSScreen.main?.visibleFrame ?? .zero
         p.setFrameOrigin(NSPoint(x: over.midX - s.width / 2, y: over.midY - s.height / 2)); p.onKey = { [weak self] in self?.desk.ownActive = $0 }; card = p
         if picture != nil { p.orderBack(nil) } else { p.makeKeyAndOrderFront(nil); p.makeFirstResponder(nil) }
-        let ok = await desk.finger(why); p.onKey = { _ in }; p.orderOut(nil); card = nil; if was?.isVisible == true { was?.makeKey() }
+        desk.ownActive = p.isKeyWindow
+        let ok = await desk.finger(why)
+        let restore = p.isKeyWindow && was?.isVisible == true
+        p.onKey = { _ in }; p.orderOut(nil); card = nil
+        if restore, NSApp.keyWindow == nil { was?.makeKey() }
         if popup == nil, let next = gate.asks.first { show(next) }      // it came in while the card was open
-        return ok
+        return ok && !Task.isCancelled
     }
 
     // MARK: Is the owner there?
@@ -205,20 +207,19 @@ import SwiftUI
         if let window, window.isKeyWindow { desk.page = .gate; return }
         guard popup == nil else { return }
         popupAsk = a; desk.popupOpen = true; desk.stopListening()
-        let p = Panel(AskPanel(ask: a).environment(gate).environment(desk), size: AskPanel.size(a), corner: 22)
+        let request = AskPanel(ask: a) { [weak self] in
+            if self?.popupAsk === a { self?.popup?.makeKey() }
+        }
+        let p = Panel(request.environment(gate).environment(desk), size: AskPanel.size(a), corner: 22)
         p.allowsToolTipsWhenApplicationIsInactive = true      // rest the pointer on the text to read all of it
         if let s = NSScreen.main?.visibleFrame { p.setFrameOrigin(NSPoint(x: s.midX - AskPanel.size(a).width / 2, y: s.maxY - AskPanel.size(a).height - 80)) }
         p.onKey = { [weak self] in self?.desk.active = $0 }
-        p.passesKeysOn = true; p.orderFrontRegardless(); popup = p; desk.active = false
+        p.orderFrontRegardless(); popup = p; desk.active = demo != nil || p.isKeyWindow
         syncDetails()
-        // macOS only reads a finger for the window that has the keyboard. So the pop-up takes it at a quiet moment,
-        // hands every key on to the app the owner is in, and gives it back for passwords and dictation.
+        // Keep the request visible. Only a click gives it the keyboard.
         Task { [weak self, weak p] in
             while let self, let p, self.popup === p, a.answer == nil {
                 if !p.isVisible || !p.occlusionState.contains(.visible) { p.orderFrontRegardless() }      // a request always stays in front
-                let busy = Focus.ownerIsBusy
-                if p.isKeyWindow { if IsSecureEventInputEnabled() || busy && !Focus.ownerActed(within: 0.8) { p.giveKeysBack() } }
-                else if !busy, !self.desk.asking, AXIsProcessTrusted() || !Focus.ownerActed(within: 3) { p.makeKey(); p.makeFirstResponder(nil) }
                 try? await Task.sleep(for: .milliseconds(250))
             }
         }
@@ -280,9 +281,6 @@ import SwiftUI
     }
 }
 
-/// SwiftUI content that also reacts to the first click while the window is in the background.
-private final class Host<V: View>: NSHostingView<V> { override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true } }
-
 /// Holds the 1180 by 760 design in full screen. On a much bigger screen it grows. On a slightly bigger one it stays
 /// at its own size, because that's sharper. The water always reaches the bottom.
 private final class Fit: NSView {
@@ -295,28 +293,4 @@ private final class Fit: NSView {
         inside.frame = NSRect(x: (bounds.width - size.width) / 2, y: 0, width: size.width, height: size.height)
         inside.setBoundsSize(NSSize(width: 1180, height: 760))
     }
-}
-
-/// A small window without a title bar, for the pop-up and the menu.
-final class Panel: NSPanel {
-    init<V: View>(_ view: V, size: NSSize?, corner: CGFloat) {
-        let host = Host(rootView: view.clipShape(.rect(cornerRadius: corner)).overlay { RoundedRectangle(cornerRadius: corner).strokeBorder(.white.opacity(0.09)) })
-        super.init(contentRect: NSRect(origin: .zero, size: size ?? host.fittingSize), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        contentView = host; isOpaque = false; backgroundColor = .clear; hasShadow = true; level = .statusBar; collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]; hidesOnDeactivate = false; isReleasedWhenClosed = false; animationBehavior = .none
-        title = "MacBridge"
-    }
-    override var canBecomeKey: Bool { true }
-    var onKey: (Bool) -> Void = { _ in }
-    /// Keys typed while this is up belong to the app underneath. They go straight there and are never kept.
-    var passesKeysOn = false
-    override func sendEvent(_ e: NSEvent) {
-        if passesKeysOn, [.keyDown, .keyUp, .flagsChanged].contains(e.type) {
-            if let app = NSWorkspace.shared.frontmostApplication, app != .current, AXIsProcessTrusted() { e.cgEvent?.copy()?.postToPid(app.processIdentifier) } else { giveKeysBack() }
-            return
-        }
-        super.sendEvent(e)
-    }
-    func giveKeysBack() { orderOut(nil); orderFrontRegardless() }
-    override func becomeKey() { super.becomeKey(); onKey(true) }
-    override func resignKey() { super.resignKey(); onKey(false) }
 }

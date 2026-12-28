@@ -1,6 +1,5 @@
 import Bridge
 @preconcurrency import LocalAuthentication
-import LocalAuthenticationEmbeddedUI
 import SwiftUI
 
 enum Page { case gate, team, history, setup }
@@ -19,13 +18,13 @@ enum Page { case gate, team, history, setup }
     var note: String?
     /// Set while the sensor waits for a finger.
     private(set) var sensor: LAContext?
+    private(set) var listeningTo: Ask?
     private(set) var missed = false
     /// macOS only reads a finger for the active window, and only for one sensor view at a time.
     var popupOpen = false
-    var active = true { didSet { if active, !oldValue { activeSince = .now } } }
+    var active = true { didSet { if !active { stopListening() } } }
     /// True while a finger is asked for something the owner does by hand. Requests don't listen meanwhile: macOS reads for one card at a time.
-    @ObservationIgnored private(set) var asking = false
-    @ObservationIgnored private var activeSince = Date.distantPast
+    @ObservationIgnored private var asking = false
     var ready: Bool { sensor != nil && active }
     @ObservationIgnored var listens = true
     @ObservationIgnored let stage = Stage(frame: .zero)
@@ -35,63 +34,83 @@ enum Page { case gate, team, history, setup }
     static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
     init(_ gate: Gate, demo: Bool = false) { self.gate = gate; isDemo = demo }
 
-    /// A request on the screen listens for the finger by itself, so there's nothing to click first.
+    /// Only the selected request in the key window may listen.
     func listen(_ a: Ask) async {
         try? await Task.sleep(for: .seconds(0.7))       // a finger that was already on the sensor doesn't count
+        guard listens, active, !asking, sensor == nil, a.answer == nil, !Task.isCancelled else { return }
         let c = LAContext()
-        guard listens, !asking, sensor == nil, a.answer == nil, !Task.isCancelled else { return }
-        guard c.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else { missed = true; return }
-        c.localizedFallbackTitle = ""; sensor = c; missed = false
-        try? await Task.sleep(for: .seconds(0.1))       // the view that shows the sensor has to be there first
-        let ok = (try? await c.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: "let \(a.agent) \(a.title)")) ?? false
+        sensor = c; listeningTo = a; missed = false
+        let ok = await embeddedTouch(c, reason: "let \(a.agent) \(a.title)") {
+            if sensor === c { touching = a.id }
+        }
+        c.invalidate()
         guard sensor === c else { return }
-        sensor = nil; missed = !ok
-        guard ok, a.answer == nil else { return }
-        touching = a.id; try? await Task.sleep(for: .seconds(0.7)); touching = nil      // the ridges fill in
+        sensor = nil; listeningTo = nil; touching = nil; missed = !ok
+        guard ok, active, !Task.isCancelled, a.answer == nil else { return }
         accept(a)
     }
-    func stopListening() { let c = sensor; sensor = nil; missed = false; c?.invalidate() }
+    func stopListening() {
+        if let c = sensor { sensor = nil; listeningTo = nil; touching = nil; c.invalidate() }
+        missed = false
+    }
     private func accept(_ a: Ask) { guard a.answer == nil else { return }; stage.lastNo = false; gate.answer(a, .yes); say("\(a.agent) went through.") }
 
     // MARK: What the owner does by hand
 
     /// Opening the gate, giving an agent more, letting a phone in: the finger is read on a card of our own, like for a request.
-    struct Own { let what: String; var sensor: LAContext?, missed = false, done = false }
+    struct Own { let what: String, id = UUID(); var sensor: LAContext?, missed = false, done = false }
     private(set) var own: Own?
     @ObservationIgnored private var ownDone: CheckedContinuation<Bool, Never>?
-    @ObservationIgnored var ownActive = true { didSet { if ownActive, !oldValue { ownSince = .now; if own?.missed == true { read() } } else if !ownActive { own?.sensor?.invalidate() } } }
-    @ObservationIgnored private var ownSince = Date.distantPast
-    func finger(_ what: String) async -> Bool {
-        stopListening(); asking = true; own = Own(what: what); defer { own?.sensor?.invalidate(); own = nil; asking = false }
-        return await withCheckedContinuation { ownDone = $0; read() }
-    }
-    private func read() {
-        guard let what = own?.what else { return }; let c = LAContext(); c.localizedFallbackTitle = ""; own?.sensor = c; own?.missed = false
-        if isDemo { return }
-        Task {
-            try? await Task.sleep(for: .seconds(0.1))       // the view that shows the sensor has to be there first
-            let ok = (try? await c.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: what)) ?? false
-            guard own?.sensor === c else { return }
-            own?.sensor = nil; if ok { await done() } else { own?.missed = true }
+    @ObservationIgnored var ownActive = false {
+        didSet {
+            guard ownActive != oldValue, ownDone != nil, !isDemo else { return }
+            if ownActive { read() }
+            else {
+                let c = own?.sensor
+                own?.sensor = nil; own?.done = false; own?.missed = true
+                c?.invalidate()
+            }
         }
     }
-    private func done() async { own?.done = true; try? await Task.sleep(for: .seconds(0.7)); ownDone?.resume(returning: true); ownDone = nil }      // the ridges fill in
-    func cancelOwn() { guard own?.done == false else { return }; let c = own?.sensor; own?.sensor = nil; c?.invalidate(); ownDone?.resume(returning: false); ownDone = nil }
-    /// If the card doesn't read the finger, pressing the moon asks through macOS's own window. After too many wrong fingers that one takes the Mac's password.
-    func pressOwn() async {
-        guard let o = own, !o.done, ownSince.timeIntervalSinceNow < -0.5 else { return }       // the press that brings the card back only wakes its sensor
-        own?.sensor = nil; own?.missed = false; o.sensor?.invalidate(); let ok = await Desk.macOS(o.what); guard own != nil else { return }; if ok { await done() } else { own?.missed = true }
+    func finger(_ what: String) async -> Bool {
+        guard own == nil, !Task.isCancelled else { return false }
+        let request = Own(what: what)
+        stopListening(); asking = true; own = request
+        defer { own?.sensor?.invalidate(); own = nil; asking = false }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { ownDone = $0; read() }
+        } onCancel: {
+            Task { @MainActor in if self.own?.id == request.id { self.cancelOwn() } }
+        }
     }
-    static func macOS(_ why: String) async -> Bool {
-        let c = LAContext(); c.localizedFallbackTitle = ""; let finger = c.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
-        return (try? await c.evaluatePolicy(finger ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication, localizedReason: why)) ?? false
+    private func read() {
+        guard let what = own?.what, ownDone != nil, !isDemo else { return }
+        guard ownActive else { own?.missed = true; return }
+        let c = LAContext(); own?.sensor = c; own?.missed = false
+        Task {
+            let ok = await embeddedTouch(c, reason: what) {
+                if own?.sensor === c { own?.done = true }
+            }
+            c.invalidate()
+            guard own?.sensor === c else { return }
+            own?.sensor = nil
+            if ok, ownActive { ownDone?.resume(returning: true); ownDone = nil }
+            else { own?.done = false; own?.missed = true }
+        }
+    }
+    func cancelOwn() {
+        let c = own?.sensor; own?.sensor = nil; c?.invalidate()
+        ownDone?.resume(returning: false); ownDone = nil
+    }
+    /// Pressing the moon always retries on this same card.
+    func pressOwn() {
+        guard own?.sensor == nil, own?.done == false else { return }
+        read()
     }
 
     /// The button asks once more, on a card of its own. No is one click.
     func allow(_ a: Ask) async {
-        guard touching == nil else { return }
-        // The press that brings the pop-up back to the front only wakes its sensor.
-        if sensor != nil, activeSince.timeIntervalSinceNow > -0.5 { return }
+        guard touching == nil, !asking, a.answer == nil else { return }
         stopListening()
         touching = a.id
         asking = true; let ok = await touch("let \(a.agent) \(a.title)"); asking = false
@@ -236,11 +255,13 @@ struct Asking: View {
             Text("\(ask.agent) wants to \(ask.title)").type(34, .medium).kerning(-0.3).lineLimit(3).minimumScaleFactor(0.7).padding(.top, 24)
             Facts(ask: ask, fill: Look.panel).padding(.top, 18)
             VStack(spacing: 10) {
-                Button(desk.ready ? "Touch the sensor to allow" : "Allow with Touch ID") { Task { await desk.allow(ask) } }.buttonStyle(Main(height: 52)).background { Sensor(popup: false) }
+                Button(desk.ready ? "Touch the sensor to allow" : "Allow with Touch ID") { Task { await desk.allow(ask) } }.buttonStyle(Main(height: 52)).background { Sensor(ask: ask, popup: false) }
                 Button("Don't allow") { desk.refuse(ask) }.buttonStyle(Quiet(height: 48))
             }.padding(.top, 20)
             Left(ask: ask, tail: " left. No answer counts as a no.").padding(.top, 12)
-        }.id(ask.id).transition(.opacity).task(id: ask.id) { if !desk.popupOpen { await desk.listen(ask) } }.onDisappear { if !desk.popupOpen { desk.stopListening() } }
+        }.id(ask.id).transition(.opacity).task(id: desk.active && !desk.popupOpen ? ask.id : nil) {
+            if desk.active && !desk.popupOpen { await desk.listen(ask) }
+        }.onDisappear { if !desk.popupOpen, desk.listeningTo === ask { desk.stopListening() } }
     }
 }
 /// The facts come from MacBridge. The agent's own words are always marked as its own.
@@ -273,6 +294,8 @@ struct Left: View {
 struct AskPanel: View {
     @Environment(Gate.self) private var gate; @Environment(Desk.self) private var desk
     let ask: Ask
+    let focus: () -> Void
+    @State private var attempt = UUID()
     /// Plain words need a little more room than the start of a command, because all of them have to be there.
     static func size(_ a: Ask) -> CGSize { a.plain.isEmpty ? CGSize(width: 668, height: 388) : CGSize(width: 722, height: 424) }
     var body: some View {
@@ -287,8 +310,11 @@ struct AskPanel: View {
                         }
                     }.geometryGroup().padding(2).frame(width: 226, height: 226)
                     Coin(agent: a, size: 205, gap: 0, ring: 0).frame(width: 226, height: 226)
-                    Sensor(popup: true).frame(width: 40, height: 40).offset(x: -14, y: -14)
-                    Button { Task { await desk.allow(ask) } } label: { Finger(on: desk.touching == ask.id || ask.answer == .yes) }
+                    Sensor(ask: ask, popup: true).frame(width: 40, height: 40).offset(x: -14, y: -14)
+                    Button {
+                        guard ask.answer == nil, !desk.ready else { return }
+                        focus(); attempt = UUID()
+                    } label: { Finger(on: desk.touching == ask.id || ask.answer == .yes) }
                         .buttonStyle(.plain).pressable().offset(x: 12, y: 12).accessibilityLabel("Allow with Touch ID")
                 }
                 Text(ask.answer != nil ? " " : desk.missed || !desk.active ? "Press the moon" : "Touch to allow").type(16, .medium).padding(.top, 22)
@@ -311,71 +337,32 @@ struct AskPanel: View {
             }.frame(width: AskPanel.size(ask).width - 338)
         }
         .padding(.init(top: 34, leading: 32, bottom: 32, trailing: 34)).frame(width: AskPanel.size(ask).width, height: AskPanel.size(ask).height).background(Look.night).preferredColorScheme(.dark)
-        .task(id: ask.id) { await desk.listen(ask) }.onDisappear { desk.stopListening() }
+        .task(id: desk.active && desk.popupOpen && ask.answer == nil ? attempt : nil) {
+            if desk.active && desk.popupOpen && ask.answer == nil { await desk.listen(ask) }
+        }.onDisappear { if desk.popupOpen, desk.listeningTo === ask { desk.stopListening() } }
     }
 }
 
 /// Apple's own sensor view. While it's in the window, macOS reads the finger here and doesn't open a window of its own.
 struct Sensor: View {
     @Environment(Desk.self) private var desk
-    let popup: Bool
-    var body: some View { if popup == desk.popupOpen, let c = desk.sensor { Reader(context: c).id(ObjectIdentifier(c)).accessibilityHidden(true) } }
+    let ask: Ask, popup: Bool
+    var body: some View {
+        if popup == desk.popupOpen, desk.listeningTo === ask, ask.answer == nil, let c = desk.sensor {
+            Reader(context: c).id(ObjectIdentifier(c)).accessibilityHidden(true)
+        }
+    }
 }
-private struct Reader: NSViewRepresentable {
-    let context: LAContext
-    func makeNSView(context c: Context) -> LAAuthenticationView { LAAuthenticationView(context: context, controlSize: .small) }
-    func updateNSView(_ v: LAAuthenticationView, context c: Context) {}
-}
+
 /// The same card for what the owner does by hand, such as opening the gate.
 struct TouchPanel: View {
     @Environment(Desk.self) private var desk
-    static let size = CGSize(width: 580, height: 268)
+    static let size = TouchCard.size
     var body: some View {
-        HStack(spacing: 40) {
-            VStack(spacing: 16) {
-                ZStack {
-                    if let c = desk.own?.sensor, !desk.isDemo { Reader(context: c).id(ObjectIdentifier(c)).frame(width: 40, height: 40).accessibilityHidden(true) }
-                    Button { Task { await desk.pressOwn() } } label: { Finger(on: desk.own?.done == true).scaleEffect(1.55).frame(width: 143, height: 143) }.buttonStyle(.plain).pressable().accessibilityLabel("Use Touch ID")
-                }
-                Text(desk.own?.done == true ? " " : desk.own?.missed == true ? "Press the moon" : "Touch to allow").type(16, .medium)
-            }.frame(width: 150)
-            VStack(alignment: .leading, spacing: 0) {
-                Text((desk.own?.what.prefix(1).uppercased() ?? "") + (desk.own?.what.dropFirst() ?? "")).type(25, .medium).lineLimit(3).minimumScaleFactor(0.75).fixedSize(horizontal: false, vertical: true)
-                Text("Only your finger can do this.").aside().padding(.top, 8)
-                Spacer(minLength: 12)
-                Button("Cancel") { desk.cancelOwn() }.buttonStyle(Quiet()).keyboardShortcut(.cancelAction)
-            }.padding(.vertical, 6)
-        }.padding(.init(top: 32, leading: 38, bottom: 32, trailing: 34)).frame(width: Self.size.width, height: Self.size.height).background(Look.night).preferredColorScheme(.dark)
-    }
-}
-/// The moon with a fingerprint in it. The ridges fill in while macOS reads the finger.
-struct Finger: View {
-    let on: Bool
-    var body: some View {
-        ZStack {
-            Circle().fill(Look.night)
-            Circle().fill(Look.moonlight).padding(5.5)
-            ZStack {
-                Ridges().stroke(Color(hex: "#A98BEA"), style: .init(lineWidth: 2.3, lineCap: .round))
-                Ridges().trim(from: 0, to: on ? 1 : 0).stroke(Color(hex: "#5A1DB8"), style: .init(lineWidth: 2.6, lineCap: .round)).animation(.timingCurve(0.4, 0, 0.3, 1, duration: 1), value: on)
-            }.clipShape(Circle().inset(by: 7.5))
-        }.frame(width: 92, height: 92).contentShape(Circle())
-    }
-}
-struct Ridges: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path(); let c = CGPoint(x: r.midX, y: r.midY + 2)
-        // Rings that never quite close, each opening somewhere else, like the whorl of a thumb.
-        for (i, gap) in [200.0, 35, 300, 120, 245, 60, 180, 330].enumerated() {
-            let radius = 3.2 + Double(i) * 5, wide = i == 0 ? 90.0 : 200 / radius + 12
-            var first = true
-            for s in stride(from: gap + wide / 2, through: gap + 360 - wide / 2, by: 4) {
-                let a = s * .pi / 180, wobble = radius + sin(a * 2 + Double(i)) * 0.7
-                let q = CGPoint(x: c.x + cos(a) * wobble * 0.94, y: c.y + sin(a) * wobble * 1.08)
-                if first { p.move(to: q); first = false } else { p.addLine(to: q) }
-            }
-        }
-        return p
+        let own = desk.own
+        TouchCard(what: own?.what ?? "", sensor: desk.isDemo ? nil : own?.sensor,
+                  done: own?.done == true, missed: own?.missed == true,
+                  press: { desk.pressOwn() }, cancel: { desk.cancelOwn() })
     }
 }
 
