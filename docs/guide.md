@@ -149,14 +149,16 @@ At your Mac, no answer within five minutes counts as a no. When you're away, the
 
 **Share a site.** Choose **MacBridge → Permissions → Websites**, select the agent and enter the address. The first approval for an ordinary site is remembered. Choose **Ask** for a decision each time or **Never** to block it. Sensitive sites always require a decision unless blocked. A different subdomain or port can have its own rule.
 
-**Use Chrome.** macOS may ask to let MacBridge control Chrome under Automation. For page controls, enable **Press buttons in apps** in Setup. MacBridge selects the requested tab and uses the controls Chrome makes available to macOS. It needs neither a browser extension nor Chrome’s JavaScript from Apple Events switch. If a field is unclear or Chrome won’t accept text, the agent stops. Finish sign-ins and verification yourself, then ask the agent to continue.
+**Keep your place.** Agents open apps in the background. If a step needs the keyboard, MacBridge asks you to click the app. The notice takes no focus. Click the right window or field when you’re ready and ask the agent to retry the paused step.
+
+**Use Chrome.** macOS may ask to let MacBridge control Chrome under Automation. For page controls, enable **Press buttons in apps** in Setup. MacBridge uses the page controls Chrome shares with macOS. In a focused tab an agent can move forward or back with Tab or Shift-Tab. It checks the selected control before using it. It needs neither a browser extension nor Chrome’s JavaScript from Apple Events switch. A field without a usable identifier can be readable even when MacBridge declines to type into it. If Chrome does not confirm a change, check the result before retrying. Finish sign-ins and verification yourself, then ask the agent to continue.
 
 Chrome profiles cannot be separated reliably. Website rules cover MacBridge’s direct actions. A page can change itself or redirect, and some sensitive steps can be hard to recognise. Keep sites you don’t want to share set to **Never**.
 
 ## Good to know
 
 - Agents in Codex, Claude, ChatGPT, Grok and Cursor have worked through it. Antigravity has its own button but hasn't been tried for real yet, and neither have other AIs that take a custom MCP server, such as Perplexity or Le Chat. If you try one, please say how it went.
-- The new Chrome controls still need a live trial on a Mac.
+- Chrome was tested with a local form. Results on other sites depend on which controls they make accessible.
 - On a Mac without Touch ID, MacBridge asks for the Mac's password. That hasn't been tried on a Mac without a sensor yet. Macs with an Intel processor aren't supported.
 - What MacBridge protects, and what it can't: see [SECURITY.md](../SECURITY.md).
 

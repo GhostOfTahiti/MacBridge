@@ -3,7 +3,8 @@
 ## 1.2.0 · Unreleased
 - Guide agents to their work folders. Review related new files together or give one connection an hour in one folder.
 - Choose **MacBridge → Permissions** to protect a file, reserve a folder, review a moved folder or set website rules per agent.
-- Read and use accessible Chrome pages through macOS. A short notice identifies the agent. Sensitive steps go back to the owner.
+- Keep app windows behind your work. If a step needs the keyboard, a small notice asks you to click the app.
+- Read and use accessible Chrome pages through macOS. Agents can move between controls with Tab and Shift-Tab. Sensitive steps go back to you.
 - Keep the stricter website rules when merging cards. A replacement agent must read a file before overwriting it.
 - Match app screenshots to their controls by window title and position. Decline a picture if the match is uncertain.
 - Check a clean test run, signing identity and ZIP before preparing a release. Protect the existing signing password through a separate owner-approved migration.

@@ -5,8 +5,10 @@
 ## 1.2.0 in local development
 
 - The approval card, Gate, Team and History keep their appearance. See the new windows with the demo pages `files`, `hour`, `folders`, `websites` and `chrome`. These render sample data offscreen when given a PNG destination.
-- Local checks passed for 177 Swift tests, eight relay tests, 19 proofs and the offline release checks. A separate fixture used the 1.1.5 and 1.2.0 engines in both directions. Twelve sample links and one phone survived the upgrade. Revoking one link and the phone in 1.1.5 persisted on the next upgrade.
-- Chrome uses ordinary tab commands and macOS Accessibility. The offline field simulation covered normal entry, a field becoming secure and a sensitive placeholder. Check a real Chrome window and the XBridge controls with the owner. Profile isolation and automatic tab groups are outside this build.
+- Local checks passed for 180 Swift tests, eight relay tests, 19 proofs and the offline release checks. A separate fixture used the 1.1.5 and 1.2.0 engines in both directions. Twelve sample links and one phone survived the upgrade. Revoking one link and the phone in 1.1.5 persisted on the next upgrade.
+- Chrome 159 passed a live local form test on macOS 27.3 using the 1.2.0 tool dispatcher and native controls with a disposable gate. Reading, duplicate-field refusal, Tab and Shift-Tab, exact single-line and multiline values, button submission, a link and two sensitive-field handoffs passed. The receiver checked the submitted text. This covered a local fixture, with a separate test process and synthetic approvals.
+- Chrome can omit windows on another desktop and report success for a press that does nothing. Direct reading can work there. Keyboard actions need the owner to bring the app forward. Chrome may omit the placeholder when a page supplies an accessibility label. Typing now requires a field identifier too. Sensitive-content detection remains heuristic.
+- Check real sites and XBridge controls with the owner. Profile isolation and automatic tab groups remain outside this build. Also test discarded tabs and interrupted recovery when a backup cannot be written.
 - Before release, compare every page against the locked references, try the new windows with the owner and test real Mac and phone approvals. Follow [release preparation](docs/releasing.md) with the existing identity. No signing migration, install, restart, deployment or publication has taken place for 1.2.0.
 
 ## 1.1.5 checks
