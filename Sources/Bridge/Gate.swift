@@ -143,7 +143,8 @@ public struct Time: Sendable {
     @ObservationIgnored var touched: [String: (agent: String, at: Date)] = [:]
     @ObservationIgnored private var number = 0
     @ObservationIgnored var fileHours: [Agent.ID: FileHour] = [:]
-    @ObservationIgnored var fileRules = 0
+    @ObservationIgnored private var fileRules: [UUID?: Int] = [:]
+    func fileRevision(_ card: Agent) -> Int { fileRules[nil, default: 0] + fileRules[card.stableID, default: 0] }
     /// What was refused or failed, for developers. Forgotten when MacBridge closes.
     @ObservationIgnored var trail: [String] = []
 
@@ -162,7 +163,7 @@ public struct Time: Sendable {
                (s.settings.assignments ?? []).allSatisfy({ s.settings.folders?[$0.path] != nil }) {
                 settings = s.settings.fromDisk; team = s.team; shut = s.shut; links = s.links ?? []; phones = s.phones ?? []
                 settings.rememberFolders(home: person)
-                bringAlong(d)
+                bringAlong(d, learnedFolders: settings.folders != s.settings.folders)
             } else {
                 // A broken file must never open the gate wider: keep it shut and say so.
                 settings = .fresh; team = []; shut = true; trouble = "gate.json can't be read, so the gate stays shut."
@@ -172,26 +173,39 @@ public struct Time: Sendable {
     }
 
     /// Migrate older Trash settings and give each existing card its own permanent identity.
-    private func bringAlong(_ old: Data) {
-        guard settings.made == nil || team.contains(where: { $0.stableID == nil }) else { return }
+    private func bringAlong(_ old: Data, learnedFolders: Bool) {
+        let missing = team.indices.filter { team[$0].stableID == nil }
+        guard settings.made == nil || !missing.isEmpty || learnedFolders else { return }
+        func stop() {
+            shut = true; trouble = "Couldn’t save your existing permissions. The gate stays shut."
+        }
         if settings.made == nil {
-            FileManager.default.createFile(atPath: folder + "/gate before 1.1.0.json", contents: old, attributes: [.posixPermissions: 0o600])
+            var backup = folder + "/gate before 1.1.0.json"
+            if let earlier = FileManager.default.contents(atPath: backup), earlier != old {
+                backup = folder + "/gate before 1.1.0 \(UUID()).json"
+            }
+            if !FileManager.default.fileExists(atPath: backup) {
+                guard FileManager.default.createFile(atPath: backup, contents: old, attributes: [.posixPermissions: 0o600]) else { return stop() }
+            }
+            guard FileManager.default.contents(atPath: backup) == old else { return stop() }
             if !settings.usesMacTrash { settings.oldTrash = settings.trash; settings.trash = Settings.macTrash }
             settings.made = "1.1.0"
         }
         // An old app may have rewritten the file. Never recover permissions by matching names.
-        for i in team.indices where team[i].stableID == nil { team[i].stableID = UUID() }
-        save()
+        let ids = missing.map { _ in UUID() }
+        do { try recoverWebsiteRestrictions(for: ids) } catch { return stop() }
+        for (i, id) in zip(missing, ids) { team[i].stableID = id }
+        if !save() { stop() }
     }
 
     // MARK: Saving
 
-    func save() {
-        guard trouble == nil, !folder.isEmpty else { return }
+    @discardableResult func save() -> Bool {
+        guard trouble == nil, !folder.isEmpty else { return false }
         let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        guard let d = try? e.encode(Saved(settings: settings.forDisk, team: team, shut: shut, links: links, phones: phones)) else { return }
-        FileManager.default.createFile(atPath: folder + "/gate.new", contents: d, attributes: [.posixPermissions: 0o600])
-        rename(folder + "/gate.new", folder + "/gate.json")
+        guard let d = try? e.encode(Saved(settings: settings.forDisk, team: team, shut: shut, links: links, phones: phones)),
+              FileManager.default.createFile(atPath: folder + "/gate.new", contents: d, attributes: [.posixPermissions: 0o600]) else { return false }
+        return rename(folder + "/gate.new", folder + "/gate.json") == 0
     }
     private nonisolated func historyFile(_ day: Date) -> String { "\(folder)/History/\(Keep.stamp(Keep.day, day)).jsonl" }
     /// One day's finished things, for developers.
@@ -267,7 +281,7 @@ public struct Time: Sendable {
         if let d = team[i].developer { let here = team[i].makers.map(\.mark); team[i].developer = team[i].saysDeveloper ? d.filter(here.contains) : nil }
         let now = team[i]
         if now.id != id || now.also != was.also || now.makers != was.makers || now.developer != was.developer {
-            fileHours[id] = nil; fileRules += 1
+            fileHours[id] = nil; fileRules[was.stableID, default: 0] += 1
         }
         if now.id != id { endTrump(id); if now.name != old { ownName(now) } }
         if now.name != old {
@@ -296,7 +310,7 @@ public struct Time: Sendable {
     public func change(_ s: Settings) {
         var s = s; s.rememberFolders(home: person)
         let was = settings; settings = s; save()
-        if was != s { fileHours.removeAll(); fileRules += 1 }
+        if was != s { fileHours.removeAll(); fileRules[nil, default: 0] += 1 }
         let tighter = was.assignments != s.assignments || was.work.contains { !s.work.contains($0) } || s.guarded.contains { !was.guarded.contains($0) } || s.secret.contains { !was.secret.contains($0) } || (s.own ?? []).contains { !(was.own ?? []).contains($0) } || s.noSeeing == true && was.noSeeing != true || s.noPressing == true && was.noPressing != true
         if tighter {
             takeBack(nil)

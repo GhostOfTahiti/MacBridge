@@ -153,7 +153,11 @@ At your Mac, no answer within five minutes counts as a no. When you're away, the
 
 **Use Chrome.** macOS may ask to let MacBridge control Chrome under Automation. For page controls, enable **Press buttons in apps** in Setup. MacBridge uses the page controls Chrome shares with macOS. In a focused tab an agent can move forward or back with Tab or Shift-Tab. It checks the selected control before using it. It needs neither a browser extension nor Chrome’s JavaScript from Apple Events switch. A field without a usable identifier can be readable even when MacBridge declines to type into it. If Chrome does not confirm a change, check the result before retrying. Finish sign-ins and verification yourself, then ask the agent to continue.
 
+While Chrome is in the background, MacBridge can briefly select a tab to work in it. It returns to the previous tab if it’s still there and you haven’t taken over. If Chrome is in front, select the tab yourself.
+
 Chrome profiles cannot be separated reliably. Website rules cover MacBridge’s direct actions. A page can change itself or redirect, and some sensitive steps can be hard to recognise. Keep sites you don’t want to share set to **Never**.
+
+Versions before 1.2.0 don’t understand website rules. If one saves your team, MacBridge may no longer know which rules belong to which cards when you upgrade again. Each affected card gets all the unclaimed **Never** and **Ask** rules. Previously shared sites need fresh approval.
 
 ## Good to know
 

@@ -106,7 +106,7 @@ extension Toolbox.Caller {
 
     @MainActor private func current(_ rules: Int) throws -> Places {
         try gate.still(name, stamp)
-        guard gate.fileRules == rules, gate.settings == settings, let card = gate.team.first(where: { $0.stableID == me.stableID }),
+        guard gate.fileRevision(me) == rules, gate.settings == settings, let card = gate.team.first(where: { $0.stableID == me.stableID }),
               card.id == me.id, card.stableID == me.stableID, !card.resting, card.powers.contains(.files),
               card.makers.contains(maker) else { throw Refusal("The permissions changed. Try again.") }
         return gate.places(for: name, stableID: me.stableID) // Even a developer's file hour stops at developer-only folders.
@@ -114,7 +114,7 @@ extension Toolbox.Caller {
 
     @MainActor func fileHour(_ a: JSON) async throws -> [Content] {
         guard !why.isEmpty, let raw = a["folder"].string else { throw Refusal("Give the folder and why you need an hour.") }
-        let rules = gate.fileRules, p = try current(rules), folder = try FileDestination(raw, p)
+        let rules = gate.fileRevision(me), p = try current(rules), folder = try FileDestination(raw, p)
         let child = folder.path + "/New File.txt"
         guard case .ask = p.write(child), p.read(child) == .free else { throw Refusal("Choose an ordinary folder outside your free folders.") }
         let review = Ask.FileReview.hour(folder: folder.path, maker: Plain.shown(maker.words))
@@ -134,7 +134,7 @@ extension Toolbox.Caller {
 
     @MainActor func hour(for raw: String, path: String) -> FileHour? {
         guard let h = gate.fileHours[me.id], h.maker == maker, h.agent == name else { return nil }
-        guard h.until > gate.time.now(), let p = try? current(gate.fileRules),
+        guard h.until > gate.time.now(), let p = try? current(gate.fileRevision(me)),
               (try? FileDestination(h.folder.path, p)) == h.folder else { gate.fileHours[me.id] = nil; return nil }
         guard FileDestination.direct(raw, p) == path,
               (try? h.folder.check(path, in: p, new: !Files.isThere(path))) != nil else { return nil }
@@ -158,7 +158,7 @@ extension Toolbox.Caller {
 
     @MainActor func createFiles(_ a: JSON) async throws -> [Content] {
         guard let raw = a["folder"].string, !a["files"].array.isEmpty else { throw Refusal("Give a folder and a list of new files.") }
-        let rules = gate.fileRules, p = try current(rules), folder = try FileDestination(raw, p)
+        let rules = gate.fileRevision(me), p = try current(rules), folder = try FileDestination(raw, p)
         var seen = Set<[UInt8]>(), files: [(path: String, text: String)] = []
         for item in a["files"].array {
             guard case .object(let fields) = item, fields.count == 2, let leaf = item["name"].string,

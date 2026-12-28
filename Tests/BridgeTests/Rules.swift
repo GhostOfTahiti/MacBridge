@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import JavaScriptCore
 import Testing
 @testable import Bridge
 
@@ -376,6 +377,159 @@ func forAll(_ times: Int, line: Int = #line, isolation: isolated (any Actor)? = 
             _ = try page.add("AXButton", "", "Continue", caption: caption)
             let i = try page.find("Continue", field: false)
             return Toolbox.isFinal(page.controls[i].name) ? nil : "ignored button caption \(caption)"
+        }
+    }
+
+    @Test(arguments: [false, true]) func mergeKeepsRecentUse(shared: Bool) async throws {
+        try await forAll(8) { d, _ in
+            let w = try World(), g = w.gate, source = g.team[0]
+            var target = source; target.name = "Other"
+            if !shared { target.makers[0].mark = "other" }
+            g.update(target)
+            let recent = g.time.now(), old = recent.addingTimeInterval(-Double(3601 + d.upTo(86_400)))
+            for card in g.team { g.change(card.id) { $0.makers[0].last = old } }
+            g.onAsk = { [weak g] ask in
+                g?.change(source.id) { $0.makers[0].last = recent }
+                g?.answer(ask, .yes)
+            }
+            guard await g.requestMerge(source.id, into: target.id) else { return "recent use blocked the merge" }
+            let kept = g.agent(target.name)?.makers.filter { $0.mark == w.maker.mark }
+            return kept?.count == 1 && kept?.first?.last == recent ? nil : "lost recent use, shared: \(shared)"
+        }
+    }
+
+    @Test(arguments: [false, true]) func suggestionsSkipReservedCards(similar: Bool) async throws {
+        try await forAll(12) { d, _ in
+            let w = try World(), g = w.gate
+            for name in ["Ann Two", "Bea", "Bea Two"] {
+                var card = g.team[0]; card.name = name
+                if name.hasPrefix("Bea") { card.makers[0].app = "Other" }
+                if similar { card.makers[0].mark = name }
+                g.update(card)
+            }
+            var s = g.settings
+            let reserved = g.team[d.upTo(2)]
+            s.assignments = [.init(path: w.project, agent: try #require(reserved.stableID), mode: d.of([.private, .write]))]
+            g.change(s)
+            guard let pair = similar ? g.similarCards : g.twins else { return "missed the eligible pair" }
+            return Set([pair.from.name, pair.into.name]) == ["Bea", "Bea Two"] ? nil : "suggested a merge involving \(reserved.name)"
+        }
+    }
+
+    @Test(arguments: ["fileHour", "createFiles"], [false, true])
+    func fileApprovalFollowsCaller(tool: String, caller: Bool) async throws {
+        try await forAll(8) { d, _ in
+            let w = try World(), g = w.gate, alias = "Old \(d.next())"
+            var other = g.team[0]; other.name = "Other"; g.update(other)
+            let id = caller ? g.team[0].id : other.id
+            var asked = false
+            g.onAsk = { [weak g] ask in
+                asked = true
+                g?.change(id) { $0.also = [alias] }
+                g?.change(id) { $0.also = nil }
+                g?.answer(ask, .yes)
+            }
+            var request: [String: JSON] = ["folder": .string(w.root + "/outside"), "why": "The owner asked."]
+            if tool == "createFiles" { request["files"] = [["name": "One.txt", "text": "first"]] }
+            var succeeded = false
+            do { _ = try await w.call(tool, .object(request)); succeeded = true } catch is Refusal {}
+            let applied = tool == "fileHour" ? g.fileHours[g.team[0].id] != nil : w.text("outside/One.txt") == "first"
+            return asked && succeeded == !caller && applied == !caller ? nil : "\(tool) approval after changing \(caller ? "caller" : "another card")"
+        }
+    }
+
+    @Test func rollbackOnlyRecoversUnclaimedRestrictions() async throws {
+        try await forAll(12) { d, _ in
+            let w = try World(), g = w.gate, file = URL(fileURLWithPath: g.folder + "/gate.json")
+            for name in ["Other", "Known"] {
+                var card = g.team[0]; card.name = name; g.update(card)
+            }
+            var cards = g.team
+            let sites = (0..<3).map { "https://s\($0)-\(d.next()).example" }
+            let rules: [[SiteRule]] = [[.ask, .free, .free], [.never, .ask, .free], [.free, .free, .never]]
+            for i in cards.indices {
+                for j in sites.indices { try g.setSiteRule(rules[i][j], origin: sites[j], for: cards[i]) }
+                if i < 2 { cards[i].stableID = nil }
+            }
+            cards.shuffle(using: &d)
+            try JSONEncoder().encode(Gate.Saved(settings: g.settings, team: cards, shut: false)).write(to: file)
+            let next = Gate(folder: g.folder, person: g.person)
+            guard next.trouble == nil, next.team.count == 3 else { return "could not migrate the cards" }
+            for card in next.team {
+                let known = card.name == "Known"
+                let expected: [SiteRule?] = known ? [.free, .free, .never] : [.never, .ask, nil]
+                if sites.map({ next.siteRule($0, for: card) }) != expected { return "wrong website rules for \(card.name)" }
+            }
+            return nil
+        }
+    }
+
+    @Test(arguments: ["gate.new", "Websites.json", "gate before 1.1.0.json"])
+    func interruptedMigrationStaysShut(blocker: String) async throws {
+        try await forAll(5) { d, _ in
+            let w = try World(), g = w.gate, file = URL(fileURLWithPath: g.folder + "/gate.json")
+            var old = Gate.Saved(settings: g.settings, team: g.team, shut: false)
+            old.team[0].name = "Old \(d.next())"; old.team[0].stableID = nil
+            old.settings.made = blocker == "gate before 1.1.0.json" ? nil : "1.1.0"
+            let bytes = try JSONEncoder().encode(old)
+            try bytes.write(to: file)
+            try FileManager.default.createDirectory(atPath: g.folder + "/" + blocker, withIntermediateDirectories: false)
+            let next = Gate(folder: g.folder, person: g.person)
+            guard next.shut, next.trouble != nil else { return "gate opened despite \(blocker)" }
+            return try Data(contentsOf: file) == bytes ? nil : "overwrote gate.json despite \(blocker)"
+        }
+    }
+
+    @Test func migrationRemembersFoldersWithoutCards() async throws {
+        try await forAll(8) { d, _ in
+            let w = try World(), g = w.gate, file = URL(fileURLWithPath: g.folder + "/gate.json")
+            let path = d.of([w.project, w.root + "/outside", w.root + "/work"])
+            var s = g.settings; s.work = [path]; s.folders = nil; s.made = "1.1.0"
+            try JSONEncoder().encode(Gate.Saved(settings: s, team: [], shut: false)).write(to: file)
+            let next = Gate(folder: g.folder, person: g.person)
+            let saved = try JSONDecoder().decode(Gate.Saved.self, from: Data(contentsOf: file))
+            guard let id = Settings.Folder.Identity(path), saved.settings.folders?[path]?.identity == id,
+                  next.trouble == nil else { return "first load did not save the folder identity" }
+            return nil
+        }
+    }
+
+    @Test func chromeRestoresOnlyItsOwnSelection() async throws {
+        try await forAll(24) { d, _ in
+            let js = try #require(JSContext()), order = [1, 2, 3, 4].shuffled(using: &d)
+            let result = js.evaluateScript(WebPage.chromeScript + """
+
+            function Application() { return {windows: () => [win], frontmost: () => front}; }
+            let tabs, active, front, writes;
+            const win = {id: () => 9, mode: () => 'normal', activeTab: () => ({id: () => active}),
+              tabs: () => tabs.map(id => ({id: () => id, url: () => 'https://docs.example'})),
+              set activeTabIndex(i) { writes++; active = tabs[i-1]; }};
+            function call(action, previous) {
+              return JSON.parse(run([JSON.stringify({action, previous, tab:'9-2', url:'https://docs.example'})]));
+            }
+            function check() {
+              for (const mode of ['normal','front','owner','switched','closed','gone']) {
+                tabs = \(order); active = 1; front = mode === 'front'; writes = 0;
+                const selected = call('select');
+                if (front) {
+                  if (!selected.focus || writes || active !== 1) return 'took focus';
+                  continue;
+                }
+                if (selected.previous !== '9-1' || active !== 2 || writes !== 1) return 'wrong selection';
+                tabs.reverse();
+                if (mode === 'owner') front = true;
+                if (mode === 'switched') active = 3;
+                if (mode === 'closed') tabs = tabs.filter(id => id !== 1);
+                if (mode === 'gone') { tabs = tabs.filter(id => id !== 2); active = 4; }
+                const before = active;
+                call('restore', selected.previous);
+                if (mode === 'normal' ? active !== 1 || writes !== 2 : active !== before || writes !== 1) return mode;
+              }
+              return 'ok';
+            }
+            check()
+            """)?.toString()
+            return result == "ok" ? nil : "Chrome \(order): \(js.exception?.toString() ?? result ?? "no result")"
         }
     }
 

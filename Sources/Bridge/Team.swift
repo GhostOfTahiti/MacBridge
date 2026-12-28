@@ -41,7 +41,7 @@ extension Gate {
                     && (!m.isWeb || related || a.isCalled(m.app) || b.isCalled(m.app))
             }) else { continue }
             let worth = { (x: Agent) in (x.isCalled(m.app) ? 0 : 4) + (x.photo == nil ? 0 : 2) + (x.saysDeveloper ? 1 : 0) }, d = worth(b) > worth(a) ? Twins(from: a, into: b, app: m.app) : Twins(from: b, into: a, app: m.app)
-            if settings.apart?.contains(d.key) != true { return d }
+            if settings.apart?.contains(d.key) != true, Merge(a, b, settings: settings) != nil { return d }
         } }
         return nil
     }
@@ -79,14 +79,15 @@ extension Gate {
     }
     /// Use the actual cards shown for approval. A replacement can have the same name and group.
     @discardableResult public func merge(_ a: Agent, into b: Agent) -> Bool {
-        guard team.first(where: { $0.id == a.id }) == a, team.first(where: { $0.id == b.id }) == b,
+        // Maker equality ignores last use. Carry forward connections used while approval was pending.
+        guard let source = team.first(where: { $0.id == a.id }), source == a, team.first(where: { $0.id == b.id }) == b,
               Merge(a, b, settings: settings) != nil, (try? combineWebsites(a, into: b)) != nil else { return false }
         detach(a, mergingInto: b); endTrump(b.id); takeBack(b.name)
         for job in jobs.values where job.agent == b.name { job.stop("The cards were merged. Start the command again.") }
         change(b.id) { x in
             x.powers.formIntersection(a.powers); x.apps.removeAll { !a.apps.contains($0) }
             x.resting = x.resting || a.resting
-            for m in a.makers {
+            for m in source.makers {
                 if let i = x.makers.firstIndex(where: { $0.mark == m.mark }) {
                     if let last = m.last, last > (x.makers[i].last ?? .distantPast) { x.makers[i].last = last }
                     if !a.isDeveloper(from: m) { x.developer?.removeAll { $0 == m.mark } }

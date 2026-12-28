@@ -50,3 +50,62 @@ package struct WebPage {
         return text + "\nButtons and links: " + names(false) + "\nFields: " + names(true)
     }
 }
+
+extension WebPage {
+    package static let chromeScript = #"""
+    function run(argv) {
+      const a = JSON.parse(argv[0]), c = Application('Google Chrome');
+      try {
+        const open = [];
+        c.windows().forEach((w) => { if (w.mode() === 'normal') w.tabs().forEach((t, i) => open.push({ w, t, i, id: w.id() + '-' + t.id() })); });
+        if (a.action === 'tabs') return JSON.stringify({ tabs: open.map(o => {
+          const url = o.t.url(), title = o.t.title();
+          return url === o.t.url() ? { tab: o.id, title, url } : null;
+        }).filter(Boolean) });
+        if (a.action === 'open') {
+          let w = c.windows().find(x => x.mode() === 'normal');
+          if (!w) { c.Window().make(); w = c.windows().find(x => x.mode() === 'normal'); }
+          const was = w.activeTab().id(), before = w.tabs().map(t => t.id());
+          w.tabs.push(c.Tab({ url: a.url }));
+          const added = w.tabs().filter(t => !before.includes(t.id()));
+          if (added.length !== 1) return JSON.stringify({ error: 'Chrome opened the page but its tab could not be identified.' });
+          const prior = w.tabs().findIndex(t => t.id() === was);
+          if (prior >= 0 && w.activeTab().id() === added[0].id()) w.activeTabIndex = prior + 1;
+          return JSON.stringify({ say: 'Opened. Tab ' + w.id() + '-' + added[0].id() });
+        }
+        const o = open.find((x) => x.id === a.tab);
+        if (a.action === 'restore') {
+          const prior = open.find(x => x.id === a.previous);
+          if (o && prior && o.w.id() === prior.w.id() && !c.frontmost() &&
+              o.w.id() + '-' + o.w.activeTab().id() === a.tab &&
+              o.w.id() + '-' + o.w.tabs()[prior.i]?.id() === a.previous)
+            o.w.activeTabIndex = prior.i + 1;
+          return '{}';
+        }
+        if (!o) return JSON.stringify({ error: 'There is no tab ' + a.tab + '. Use the action tabs.' });
+        if (a.action === 'address') return JSON.stringify({ url: o.t.url() });
+        const changed = JSON.stringify({ error: 'The page changed. Please check again.' });
+        if (o.t.url() !== a.url || !/^https?:/.test(a.url)) return changed;
+        if (a.action === 'close') { o.t.close(); return JSON.stringify({ say: 'Closed.' }); }
+        if (a.action === 'select') {
+          const previous = o.w.id() + '-' + o.w.activeTab().id();
+          if (previous === a.tab) return '{}';
+          if (c.frontmost()) return JSON.stringify({focus:true});
+          if (o.w.id() + '-' + o.w.activeTab().id() !== previous || o.w.id() + '-' + o.w.tabs()[o.i]?.id() !== a.tab) return changed;
+          o.w.activeTabIndex = o.i + 1;
+          return JSON.stringify({previous});
+        }
+        const bounds = o.w.bounds(), title = o.t.title();
+        if (o.w.id() + '-' + o.w.activeTab().id() !== a.tab || o.t.url() !== a.url) return changed;
+        if (c.windows().some(w => {
+          if (w.id() === o.w.id()) return false;
+          const b = w.bounds();
+          return ['x', 'y', 'width', 'height'].every(k => Math.abs(bounds[k] - b[k]) <= 1) && w.name() === title;
+        })) return changed;
+        return JSON.stringify({ x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, title });
+      } catch (e) {
+        return JSON.stringify({ error: 'Chrome could not complete that step.' });
+      }
+    }
+    """#
+}

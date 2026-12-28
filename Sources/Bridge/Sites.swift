@@ -56,6 +56,22 @@ extension Gate {
         return rules
     }
 
+    /// An older writer dropped the card IDs. Every unidentified card gets the strictest
+    /// unclaimed restrictions. No name, connection or previous grant proves identity.
+    func recoverWebsiteRestrictions(for ids: [UUID]) throws {
+        guard !ids.isEmpty else { return }
+        var rules = try readRules(), restrictions: [String: SiteRule] = [:]
+        let known = Set(team.compactMap { $0.stableID?.uuidString })
+        for (key, list) in rules where !known.contains(key) {
+            for (site, rule) in list where rule != .free && restrictions[site] != .never {
+                restrictions[site] = rule
+            }
+        }
+        guard !restrictions.isEmpty else { return }
+        for id in ids { rules[id.uuidString] = restrictions }
+        try saveRules(rules)
+    }
+
     /// Tighten the surviving card before it gains connections. If a save fails, the cards stay apart.
     func combineWebsites(_ a: Agent, into b: Agent) throws {
         guard !folder.isEmpty, let source = a.stableID?.uuidString, let target = b.stableID?.uuidString else { return }

@@ -6,6 +6,7 @@ import Carbon
 /// Keeps agents out of the owner's way. Whatever the owner is using stays in front and keeps the keyboard, and whatever the owner clicks comes to the front.
 @MainActor final class Focus {
     static let shared = Focus()
+    private(set) var chromeVisits = 0
     private var owners: NSRunningApplication?                 // the app the owner is really using
     private var front = Front(), click: (at: Date, app: pid_t)?, command = Date.distantPast, enter = Date.distantPast, swiped = Date.distantPast, commandDown = false
 
@@ -56,6 +57,7 @@ import Carbon
 
     private func came(_ app: NSRunningApplication?) {
         guard let app, let id = app.bundleIdentifier else { return }
+        if id == "com.google.Chrome" { chromeVisits += 1 }
         var s = Front.Signs(); func ago(_ d: Date) -> Double { -d.timeIntervalSinceNow }
         if let c = click { if c.app == owners?.processIdentifier { s.clickedInside = ago(c.at) } else { s.clickedAway = ago(c.at) } }
         s.command = ago(command); s.enter = ago(enter); s.swiped = ago(swiped)

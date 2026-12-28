@@ -217,30 +217,53 @@ actor MacHands: Hands {
         let control: WebPage.Control
     }
     private var targets: [String: Target] = [:]
+    private var usingChrome = false
 
     func chrome(_ action: String, _ a: JSON, still: @MainActor @Sendable () throws -> Void) async throws -> [Content] {
+        guard !usingChrome else { throw Refusal("Chrome is busy. Try again in a moment.") }
+        usingChrome = true
+        defer { usingChrome = false }
         let navigating = action == "next" || action == "previous"
         let page = navigating || ["inspect", "read", "press", "type"].contains(action)
         if page && !AXIsProcessTrusted() { throw Refusal("Turn on “Press buttons in apps” in MacBridge Setup to use Chrome pages.") }
         let pid = try await process("com.google.Chrome")
         if navigating || action == "press" { try await keyboard(pid) }
-        let inspect = action == "inspect" || action == "read"
         let tab = a["tab"].string ?? "", url = a["url"].string ?? ""
-        func metadata(_ step: String) async throws -> JSON {
-            try await still()
-            // Chrome's ordinary tab commands only. Neither typed text nor page scripts go to osascript.
-            let args: JSON = ["action": .string(step), "tab": .string(tab), "url": .string(url)]
-            let raw = try await script(Self.chromeScript, String(decoding: args.line, as: UTF8.self))
-            guard let r = JSON.parse(Data(raw.utf8)) else { throw Refusal("Chrome gave no answer.") }
-            if r["focus"].bool == true { throw await Focus.needed(pid) }
-            if let e = r["error"].string { throw Refusal(e) }
-            return r
-        }
-        let info = try await metadata(page ? (inspect ? "select" : "verify") : action)
+        try await still()
         if !page {
+            let info = try await metadata(action, tab, url, pid)
             if let say = info["say"].string { return [.text(say)] }
             return [.text(String(decoding: info.line, as: UTF8.self))]
         }
+        let visits = await Focus.shared.chromeVisits
+        var previous: String?
+        if ["read", "inspect", "type"].contains(action) {
+            previous = try await metadata("select", tab, url, pid)["previous"].string
+        }
+        // Restore even after a refusal or revocation. Never undo the owner's choice.
+        let result: Result<[Content], Error>
+        do { result = .success(try await usePage(action, a, tab, url, pid, navigating, still)) }
+        catch { result = .failure(error) }
+        if let previous, await Focus.shared.chromeVisits == visits {
+            _ = try await metadata("restore", tab, "", pid, previous)
+        }
+        return try result.get()
+    }
+
+    // Only Chrome's ordinary tab commands. Neither typed text nor page scripts go to osascript.
+    private func metadata(_ step: String, _ tab: String, _ url: String, _ pid: pid_t, _ previous: String = "") async throws -> JSON {
+        let args: JSON = ["action": .string(step), "tab": .string(tab), "url": .string(url), "previous": .string(previous)]
+        let raw = try await script(WebPage.chromeScript, String(decoding: args.line, as: UTF8.self))
+        guard let r = JSON.parse(Data(raw.utf8)) else { throw Refusal("Chrome gave no answer.") }
+        if r["focus"].bool == true { throw await Focus.needed(pid) }
+        if let e = r["error"].string { throw Refusal(e) }
+        return r
+    }
+
+    private func usePage(_ action: String, _ a: JSON, _ tab: String, _ url: String, _ pid: pid_t, _ navigating: Bool,
+                         _ still: @MainActor @Sendable () throws -> Void) async throws -> [Content] {
+        try await still()
+        let info = try await metadata("verify", tab, url, pid)
         let changed = Refusal("Chrome’s tab or field changed. Read the page again.")
         guard let x = info["x"].number, let y = info["y"].number, let width = info["width"].number,
               let height = info["height"].number, let title = info["title"].string else { throw changed }
@@ -278,7 +301,8 @@ actor MacHands: Hands {
             else if !available() { throw await Focus.needed(pid) }
             throw error
         }
-        guard try await metadata("verify") == info, address(area) == url else { throw changed }
+        try await still()
+        guard try await metadata("verify", tab, url, pid) == info, address(area) == url else { throw changed }
         try await still()
         if action == "read" {
             await mark(frame(area), paused: false)
@@ -317,7 +341,7 @@ actor MacHands: Hands {
         }
         let e = handles[i], control = data.controls[i]
         guard get(e, kAXEnabledAttribute) as? Bool == true else { throw changed }
-        if inspect {
+        if action == "inspect" {
             if targets.count >= 32 { targets.removeAll() }
             targets[marker] = Target(tab: tab, url: url, page: area, element: e, control: control)
             await mark(frame(e), paused: false)
@@ -431,46 +455,4 @@ actor MacHands: Hands {
             }
         }
     }
-    private static let chromeScript = #"""
-    function run(argv) {
-      const a = JSON.parse(argv[0]), c = Application('Google Chrome');
-      try {
-        const open = [];
-        c.windows().forEach((w) => { if (w.mode() === 'normal') w.tabs().forEach((t, i) => open.push({ w, t, i, id: w.id() + '-' + t.id() })); });
-        if (a.action === 'tabs') return JSON.stringify({ tabs: open.map(o => {
-          const url = o.t.url(), title = o.t.title();
-          return url === o.t.url() ? { tab: o.id, title, url } : null;
-        }).filter(Boolean) });
-        if (a.action === 'open') {
-          let w = c.windows().find(x => x.mode() === 'normal');
-          if (!w) { c.Window().make(); w = c.windows().find(x => x.mode() === 'normal'); }
-          const was = w.activeTabIndex(), before = w.tabs().map(t => t.id());
-          w.tabs.push(c.Tab({ url: a.url }));
-          const added = w.tabs().filter(t => !before.includes(t.id()));
-          if (was) w.activeTabIndex = was;
-          if (added.length !== 1) return JSON.stringify({ error: 'Chrome opened the page but its tab could not be identified.' });
-          return JSON.stringify({ say: 'Opened. Tab ' + w.id() + '-' + added[0].id() });
-        }
-        const o = open.find((x) => x.id === a.tab); if (!o) return JSON.stringify({ error: 'There is no tab ' + a.tab + '. Use the action tabs.' });
-        if (a.action === 'address') return JSON.stringify({ url: o.t.url() });
-        const changed = JSON.stringify({ error: 'The page changed. Please check again.' });
-        if (o.t.url() !== a.url || !/^https?:/.test(a.url)) return changed;
-        if (a.action === 'close') { o.t.close(); return JSON.stringify({ say: 'Closed.' }); }
-        if (a.action === 'select' && o.w.activeTabIndex() !== o.i + 1) {
-          if (c.frontmost()) return JSON.stringify({focus:true});
-          o.w.activeTabIndex = o.i + 1;
-        }
-        const bounds = o.w.bounds(), title = o.t.title();
-        if (o.w.id() + '-' + o.w.activeTab().id() !== a.tab || o.t.url() !== a.url) return changed;
-        if (c.windows().some(w => {
-          if (w.id() === o.w.id()) return false;
-          const b = w.bounds();
-          return ['x', 'y', 'width', 'height'].every(k => Math.abs(bounds[k] - b[k]) <= 1) && w.name() === title;
-        })) return changed;
-        return JSON.stringify({ x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, title });
-      } catch (e) {
-        return JSON.stringify({ error: 'Chrome could not complete that step.' });
-      }
-    }
-    """#
 }
