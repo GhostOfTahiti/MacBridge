@@ -8,33 +8,80 @@ struct Wish: Sendable {
         let id: Agent.ID, name: String; var group: String?, role: String?, paused: Bool?, powers: Set<Power>?, apps: [String]?
         func on(_ a: inout Agent) { if let group { a.group = group }; if let role { a.role = role }; if let powers { a.powers = powers }; if let apps { a.apps = apps } }
     }
+    private(set) var assignments: [Settings.Assignment]?
+    private(set) var merge: Gate.Merge?
+    private var versions: [String: Files.Version] = [:]
+    func unchanged() -> Bool { versions.allSatisfy { Places.real($0.key, home: "/") == $0.key && Files.version($0.key) == $0.value } }
+
     private(set) var work: [String]?, guarded: [String]?, secret: [String]?, own: [String]?, trash: String?, seeing: Bool?, pressing: Bool?, cards: [Card] = []
 
     /// Anything that isn't exactly right is refused before the owner is asked, so what the owner reads is all there is to it.
     init(_ settings: JSON, _ agents: JSON, now s: Settings, team: [Agent], home: String) throws {
         for (key, v) in try Self.fields(settings, "settings") {
-            func folders(_ old: [String]) throws -> [String] { var out: [String] = []; for x in try Self.list(v, key) { let p = try Self.folder(x, old, home); if !out.contains(p) { out.append(p) } }; return out }
+            func folders(_ old: [String], files: Bool = false) throws -> [String] {
+                var out: [String] = []
+                for x in try Self.list(v, key) {
+                    let p = try Self.folder(x, old, home, files: files)
+                    if !out.contains(p) { out.append(p) }
+                }
+                return out
+            }
             switch key {
             case "work": work = try folders(s.work)
-            case "guarded": guarded = try folders(s.guarded.map(\.path))
-            case "secret": secret = try folders(s.secret)
+            case "guarded": guarded = try folders(s.guarded.map(\.path), files: true)
+            case "secret": secret = try folders(s.secret, files: true)
+            case "assignments":
+                guard case .array(let rows) = v else { throw Self.odd(key) }
+                var rules: [Settings.Assignment] = [], roots: [String] = []
+                for row in rows {
+                    guard case .object(let fields) = row, fields.count == 3,
+                          let typed = row["path"].string, let name = row["agent"].string,
+                          let value = row["mode"].string, let mode = Settings.Assignment.Mode(rawValue: value),
+                          team.filter({ $0.isCalled(name) }).count == 1,
+                          let id = team.first(where: { $0.name == name })?.stableID,
+                          team.filter({ $0.stableID == id }).count == 1 else { throw Self.odd(key) }
+                    let path = try Self.folder(typed, [], home), at = Settings.fixed(path, home: home)
+                    guard !path.contains("{"), at == Places.real(path, home: home), Settings.Folder(at) != nil,
+                          !roots.contains(where: { Places.inside(at, $0) || Places.inside($0, at) }) else { throw Self.odd(key) }
+                    roots.append(at); rules.append(.init(path: path, agent: id, mode: mode))
+                }
+                assignments = rules
             case "own": own = try folders(s.own ?? [])
             case "trash": guard let t = v.string else { throw Self.odd(key) }; trash = t == Settings.macTrash ? t : try Self.folder(t, [s.trash], home); if trash?.contains("{") == true { throw Self.odd(key) }
             case "seeing": seeing = try Self.flag(v, key)
             case "pressing": pressing = try Self.flag(v, key)
-            default: throw Refusal("`\(Plain.clean(key, 40))` can't be changed here. What can: work, guarded, secret, own, trash, seeing and pressing. The rest is \(s.owner)'s, in Setup.")
+            default: throw Refusal("`\(Plain.clean(key, 40))` can't be changed here. What can: work, guarded, secret, assignments, own, trash, seeing and pressing. The rest is \(s.owner)'s, in Setup.")
             }
         }
-        for (name, v) in try Self.fields(agents, "cards") {
+        func added(_ paths: [String]?, _ old: [String]) -> [String] { (paths ?? []).filter { !old.contains($0) } }
+        let fresh = added(work, s.work) + added(guarded, s.guarded.map(\.path)) + added(secret, s.secret) + added(own, s.own ?? [])
+        for p in fresh + (assignments ?? []).map(\.path) {
+            let at = Settings.fixed(p, home: home)
+            guard let version = Files.version(at) else { throw Self.odd(p) }
+            versions[at] = version
+        }
+        let changes = try Self.fields(agents, "cards")
+        for (name, v) in changes {
             let same = team.filter { $0.isCalled(name) }; guard same.count == 1, let a = same.first else { throw Refusal(same.isEmpty ? "There's no card called \(Plain.clean(name, 24))." : "Two cards are called \(same[0].name), so \(s.owner) has to change them in Your team.") }
             var card = Card(id: a.id, name: a.name)
-            for (key, v) in try Self.fields(v, name) {
+            let edits = try Self.fields(v, name)
+            for (key, v) in edits {
                 switch key {
+                case "mergeInto":
+                    guard changes.count == 1, edits.count == 1, try Self.fields(settings, "settings").isEmpty,
+                          name == a.name, let target = v.string, team.filter({ $0.isCalled(target) }).count == 1,
+                          let b = team.first(where: { $0.name == target }),
+                          [name, target].allSatisfy({ !$0.isEmpty && Plain.clean($0, 40) == $0 }),
+                          let plan = Gate.Merge(a, b, settings: s) else {
+                        throw Refusal("Ask to merge just two different cards by their exact names. Neither can have a reserved folder.")
+                    }
+                    merge = plan
+                    return
                 case "group", "role": guard let t = v.string, !t.isEmpty, Plain.clean(t, 40) == t else { throw Self.odd(key) }; if key == "group" { card.group = t } else { card.role = t }
                 case "paused": card.paused = try Self.flag(v, key)
                 case "powers": card.powers = Set(try Self.list(v, key).map { x in guard let p = Power.allCases.first(where: { $0.rawValue.lowercased() == x.lowercased() }) else { throw Self.odd(key) }; return p })
                 case "apps": card.apps = try Self.list(v, key).map { x in guard x.wholeMatch(of: /[A-Za-z0-9.-]{3,120}/) != nil else { throw Self.odd(key) }; return x }
-                default: throw Refusal("`\(Plain.clean(key, 40))` on a card can't be changed here. What can: group, role, paused, powers and apps.")
+                default: throw Refusal("`\(Plain.clean(key, 40))` on a card can't be changed here. What can: group, role, paused, powers, apps or mergeInto.")
                 }
             }
             cards.append(card)
@@ -46,18 +93,19 @@ struct Wish: Sendable {
     private static func flag(_ j: JSON, _ key: String) throws -> Bool { guard let b = j.bool else { throw odd(key) }; return b }
     private static func list(_ j: JSON, _ key: String) throws -> [String] { guard case .array(let v) = j else { throw odd(key) }; return try v.map { guard let s = $0.string else { throw odd(key) }; return s } }
     /// A line that's in the list already may stay as it is. A new one has to be a real folder, written plainly: no way back up, no shortcut to somewhere else, nothing hidden in the name.
-    private static func folder(_ typed: String, _ old: [String], _ home: String) throws -> String {
+    private static func folder(_ typed: String, _ old: [String], _ home: String, files: Bool = false) throws -> String {
         if old.contains(typed) { return typed }
-        guard let p = Places.line(typed, home: home), !p.split(separator: "/").contains(where: { $0 == ".." || $0 == "." }), Plain.shown(p) == p, !p.unicodeScalars.contains(where: { $0.value < 32 }) else { throw Refusal("\(Plain.clean(typed)) isn't a folder here. Write it out in full, with [app] for one folder per app and [their name] where each agent has its own.") }
+        guard let p = Places.line(typed, home: home, allowFile: files), !p.split(separator: "/").contains(where: { $0 == ".." || $0 == "." }), Plain.shown(p) == p, !p.unicodeScalars.contains(where: { $0.value < 32 }) else { throw Refusal("\(Plain.clean(typed)) isn't a folder here. Write it out in full, with [app] for one folder per app and [their name] where each agent has its own.") }
         if old.contains(p) { return p }
         // Agents can leave a shortcut anywhere they work. So the name has to be the folder itself, and after it only what stands for an app or an agent.
         let part = p.components(separatedBy: "/{"), at = Places.real(part[0], home: home), said = part[0].hasPrefix("~/") ? Places.real("~", home: home) + part[0].dropFirst() : part[0]
-        guard Places.fold(at) == Places.fold(said) else { throw Refusal("\(Places.words(p)) is only a shortcut. The folder itself is \(Plain.shown(at)).") }
-        guard part.dropFirst().allSatisfy({ $0 == "app}" || $0 == "agent}" }) else { throw Refusal("Nothing can come after [app] or [their name].") }
+        guard at == said else { throw Refusal("\(Places.words(p)) is only a shortcut. The folder itself is \(Plain.shown(at)).") }
+        guard (Files.isFolder(at) || files && part.count == 1 && Files.isThere(at)), part.dropFirst().allSatisfy({ $0 == "app}" || $0 == "agent}" }) else { throw Refusal("Nothing can come after [app] or [their name].") }
         return p
     }
 
     func on(_ s: inout Settings) {
+        if let assignments { s.assignments = assignments.isEmpty ? nil : assignments }
         if let work { s.work = work }; if let secret { s.secret = secret }; if let own { s.own = own }; if let trash { s.trash = trash }
         if let guarded { s.guarded = Settings.Guarded.list(guarded, from: s.guarded) }
         if let seeing { s.noSeeing = !seeing }; if let pressing { s.noPressing = !pressing }
@@ -72,10 +120,15 @@ extension Settings.Guarded {
 extension Gate {
     /// Everything a wish could change, one plain line each. The request is what's different between two of these.
     func lines(_ wish: Wish? = nil) -> [String] {
+        if let plan = wish?.merge { return lines() + [plan.summary] }
         var s = settings, people = team; wish?.on(&s)
         for c in wish?.cards ?? [] { if let i = people.firstIndex(where: { $0.id == c.id }) { c.on(&people[i]); if let p = c.paused { people[i].resting = p } } }
         func yes(_ off: Bool?) -> String { off == true ? "no" : "yes" }
-        return s.work.map { "agents work freely in \(Places.words($0))" } + s.guarded.map { "a change always asks in \(Places.words($0.path))" } + s.secret.map { "private: \(Places.words($0))" } + (s.own ?? []).map { "only for developers: \(Places.words($0))" }
+        let reserved = (s.assignments ?? []).map { rule in
+            let name = people.first { $0.stableID == rule.agent }?.name ?? "a removed card"
+            return rule.mode == .write ? "only \(name) may change \(rule.path)" : "only \(name) may read or change \(rule.path)"
+        }
+        return reserved + s.work.map { "agents work freely in \(Places.words($0))" } + s.guarded.map { "a change always asks in \(Places.words($0.path))" } + s.secret.map { "private: \(Places.words($0))" } + (s.own ?? []).map { "only for developers: \(Places.words($0))" }
             + ["old versions go to \(s.trash)", "agents may see apps: \(yes(s.noSeeing))", "agents may press buttons in apps: \(yes(s.noPressing))"]
             + people.flatMap { a in ["\(a.name) is in \(a.group)", "\(a.name) is on \(a.role)", "\(a.name) is \(a.resting ? "paused" : "not paused")", "\(a.name) may use \(a.powers.isEmpty ? "nothing" : a.powers.map(\.rawValue).sorted().joined(separator: ", "))"] + a.apps.sorted().map { "\(a.name) may use the app \($0)" } }
     }
@@ -117,8 +170,10 @@ extension Toolbox {
         let yes = try await gate.both(c.name, title: "change MacBridge's settings", quote: Plain.clean(full.replacingOccurrences(of: "\n", with: ". ")), why: c.why, full: full)
         guard yes == .yes else { throw Refusal(await gate.refused(yes)) }
         try await c.commit {
-            guard gate.lines() == was else { throw Refusal("Somebody changed Setup while this waited, so nothing was changed. Look at `status` and ask again.") }
-            gate.grant(wish)
+            guard gate.settings == s, gate.team == team, gate.lines() == was, wish.unchanged() else { throw Refusal("Somebody changed Setup while this waited, so nothing was changed. Look at `status` and ask again.") }
+            if let plan = wish.merge {
+                guard gate.merge(plan.from, into: plan.into) else { throw Refusal("The cards changed. Ask again.") }
+            } else { gate.grant(wish) }
         }
         await gate.done(c.name, "changed MacBridge's settings, with your finger and your face", full)
         return "Done:\n\(full)"

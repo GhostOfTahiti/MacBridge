@@ -11,7 +11,7 @@ public protocol Hands: Sendable {
     func look(_ id: String, picture: Bool) async throws -> [Content]
     /// `still` throws when the owner has shut the gate meanwhile. It's asked before every step.
     func use(_ id: String, steps: [JSON], still: @Sendable () async throws -> Void) async throws -> [Content]
-    func chrome(_ action: String, _ a: JSON) async throws -> [Content]
+    func chrome(_ action: String, _ a: JSON, still: @MainActor @Sendable () throws -> Void) async throws -> [Content]
 }
 
 /// Every tool an agent can call. Each one checks the gate first, then the place it wants to touch.
@@ -71,9 +71,14 @@ public struct Toolbox: Sendable {
         tool("open", "Open a Mac app. One quick call, and nothing else is needed. It opens behind what the owner is doing. Set `front` only when the owner said to bring it to the front. To work in an app yourself, use `look`.", ["app": text("App name"), "front": flag("The owner asked to have it in front (default false)"), "why": why], needs: ["app"]),
         tool("look", "See a Mac app: a picture of its window and a numbered list of its buttons, fields and text. Opens it if it isn't open, and works while it's in the background.", ["app": text("App name"), "picture": flag("Include a picture (default true)"), "why": why], needs: ["app"], reads: true),
         tool("use", "Use a Mac app. Steps run in order: {press: \"e12\" or a button's name}, {type: \"text\", into: \"e7\"}, {key: \"cmd+s\"}, {menu: \"File > Export\"}, {scroll: \"e3\", by: 5}, {wait: 1}. Look first.", ["app": text("App name"), "steps": ["type": "array", "items": ["type": "object"]], "why": why], needs: ["app", "steps"]),
-        tool("chrome", "Use the owner's Chrome. Actions: tabs, open (url), read (tab), press (tab, name), type (tab, into, text), close (tab).", ["action": ["type": "string", "enum": ["tabs", "open", "read", "press", "type", "close"]], "tab": text("Tab id from `tabs`"), "url": text("Address"), "name": text("The words on the button or link"), "into": text("The field's label"), "text": text("Text to type"), "why": why], needs: ["action"]),
-        tool("workshop", "Only for agents that work on MacBridge itself. `status`: settings, team and what was refused lately. `history`: what was done on a day. `crashes`: the last crash reports. `own`: asks the owner to keep MacBridge's own folders for developers. `change`: changes MacBridge's settings or a card in the team, after the owner's finger on the Mac and face on the phone. It never shows keys.", ["what": ["type": "string", "enum": ["status", "history", "crashes", "own", "change"]], "day": text("For history, such as 2026-12-24 (default today)"), "paths": list("For own: every folder with MacBridge's code or builds"), "settings": ["type": "object", "description": "For change: whole new lists of folders in work, guarded, secret, own; trash; seeing, pressing (true or false). Only what should be different"], "cards": ["type": "object", "description": "For change: {\"Ada\": {group, role, paused, powers: [Files, Terminal, Apps, Chrome], apps: [bundle ids]}}"], "why": why], needs: ["what"]),
+        tool("chrome", "Use the owner's Chrome. Reading or using a page selects its tab. Actions: tabs (only sites always allowed for you), open (url), read (tab), press (tab, name), type (tab, into, text), close (tab).", ["action": ["type": "string", "enum": ["tabs", "open", "read", "press", "type", "close"]], "tab": text("Tab id from `tabs`"), "url": text("Address"), "name": text("The words on the button or link"), "into": text("The field's label"), "text": text("Text to type"), "why": why], needs: ["action"]),
+        tool("workshop", "Only for agents that work on MacBridge itself. `status`: settings, team and what was refused lately. `history`: what was done on a day. `crashes`: the last crash reports. `own`: asks the owner to keep MacBridge's own folders for developers. `change`: changes MacBridge's settings or a card in the team, after the owner's finger on the Mac and face on the phone. It never shows keys.", ["what": ["type": "string", "enum": ["status", "history", "crashes", "own", "change"]], "day": text("For history, such as 2026-12-24 (default today)"), "paths": list("For own: every folder with MacBridge's code or builds"), "settings": ["type": "object", "description": "For change: whole lists of work or own folders, guarded or secret files and folders, assignments [{path,agent,mode}] with mode write or private; trash; seeing, pressing (true or false). Only what should be different"], "cards": ["type": "object", "description": "For change: {\"Ada\": {group, role, paused, powers: [Files, Terminal, Apps, Chrome], apps: [bundle ids]}}. To merge two cards, send only {\"Ada\": {mergeInto: \"Other name\"}}"], "why": why], needs: ["what"]),
         tool("team", "See who's working where on this Mac, so you don't get in each other's way.", [:], reads: true),
+        tool("createFiles", "Create exactly these new text files in one existing folder. No replacements or subfolders.", [
+            "folder": text("The actual folder"), "why": why,
+            "files": ["type": "array", "minItems": 1, "items": ["type": "object", "properties": ["name": text("File name only"), "text": text("Whole content")], "required": ["name", "text"], "additionalProperties": false]]
+        ], needs: ["folder", "files"]),
+        tool("fileHour", "Ask for one hour to create and edit ordinary files directly in this folder from this connection. Only when expressly requested.", ["folder": text("The actual folder"), "why": why], needs: ["folder", "why"]),
     ]
     /// For agents in the cloud. Several can share one connection, so each call says who it's from.
     static let outside: [JSON] = all.map { t in
@@ -82,7 +87,7 @@ public struct Toolbox: Sendable {
         s["properties"] = .object(f); s["required"] = .array(["agent"] + t["inputSchema"]["required"].array); o["inputSchema"] = .object(s)
         return .object(o)
     }
-    static let powers: [String: Power] = ["read": .files, "find": .files, "write": .files, "edit": .files, "move": .files, "delete": .files, "run": .terminal, "open": .apps, "look": .apps, "use": .apps, "chrome": .chrome]
+    static let powers: [String: Power] = ["read": .files, "find": .files, "write": .files, "createFiles": .files, "fileHour": .files, "edit": .files, "move": .files, "delete": .files, "run": .terminal, "open": .apps, "look": .apps, "use": .apps, "chrome": .chrome]
 
     // MARK: Calls
 
@@ -94,11 +99,13 @@ public struct Toolbox: Sendable {
         guard let doing = Self.doing[tool] else { throw Refusal("There's no tool called \(tool).") }
         guard !a.hasZero else { throw Refusal("A text in this call has a hidden zero in it. Take it out.") }
         let said = Plain.clean(a["doing"].string ?? "", 60), e = try await gate.letIn(name, maker, power: Self.powers[tool], doing: said.isEmpty ? doing : said)
-        let p = Places(e.settings, agent: e.me.name, home: gate.person, support: gate.folder, developer: e.developer), c = Caller(gate: gate, me: e.me, stamp: e.stamp, settings: e.settings, places: p, keep: Keep(p, agent: e.me.name), why: Plain.clean(a["why"].string ?? ""))
+        let p = Places(e.settings, agent: e.me.name, home: gate.person, support: gate.folder, developer: e.developer, stableID: e.me.stableID), c = Caller(gate: gate, me: e.me, maker: maker, stamp: e.stamp, settings: e.settings, places: p, keep: Keep(p, agent: e.me.name), why: Plain.clean(a["why"].string ?? ""))
         switch tool {
         case "read": return try await read(a, c)
         case "find": return try await find(a, c)
         case "write": return try await write(a, c)
+        case "createFiles": return try await c.createFiles(a)
+        case "fileHour": return try await c.fileHour(a)
         case "edit": return try await edit(a, c)
         case "move": return try await move(a, c)
         case "delete": return try await delete(a, c)
@@ -110,10 +117,10 @@ public struct Toolbox: Sendable {
         default: return [.text(await gate.whoWorks())]
         }
     }
-    private static let doing = ["read": "Reading", "find": "Looking for a file", "write": "Writing a file", "edit": "Editing a file", "move": "Moving files", "delete": "Clearing up", "run": "Working", "wait": "Working", "open": "Opening an app", "look": "Looking at an app", "use": "Using an app", "chrome": "Using Chrome", "workshop": "Checking MacBridge", "team": "Checking who's here"]
+    private static let doing = ["read": "Reading", "find": "Looking for a file", "write": "Writing a file", "createFiles": "Creating files", "fileHour": "Asking to work in a folder", "edit": "Editing a file", "move": "Moving files", "delete": "Clearing up", "run": "Working", "wait": "Working", "open": "Opening an app", "look": "Looking at an app", "use": "Using an app", "chrome": "Using Chrome", "workshop": "Checking MacBridge", "team": "Checking who's here"]
 
     struct Caller: Sendable {
-        let gate: Gate, me: Agent, stamp: Gate.Stamp, settings: Settings, places: Places, keep: Keep, why: String
+        let gate: Gate, me: Agent, maker: Maker, stamp: Gate.Stamp, settings: Settings, places: Places, keep: Keep, why: String
         var name: String { me.name }
         /// Throws if the gate shut, or this agent lost something, since the call came in. Asked right before anything happens.
         func still() async throws { try await gate.still(name, stamp) }
@@ -121,14 +128,14 @@ public struct Toolbox: Sendable {
         func commit<T: Sendable>(_ act: @MainActor @Sendable () throws -> T) async throws -> T { try await gate.commit(name, stamp, act) }
         /// Carries on if it's free or the owner says yes. Otherwise throws. The owner always sees `full`, all of what will happen.
         /// It's made from the same values that are used afterwards, and what's too long to read can't be allowed.
-        func pass(_ access: Access, quote: String, note: String, full: String? = nil, plain: String? = nil, same: String? = nil) async throws {
+        func pass(_ access: Access, quote: String, note: String, full: String? = nil, fileReview: Ask.FileReview? = nil, plain: String? = nil, same: String? = nil) async throws {
             switch access {
             case .free: return
             case .never(let m): throw Refusal(m)
             case .ask(let title):
                 let all = Plain.shown(full ?? quote)
                 guard all.count <= Plain.longest else { throw Refusal("That's too much for \(settings.owner) to read in one request, so it can't be allowed. Split it into smaller steps.") }
-                let r = await gate.ask(name, title: Plain.clean(title), quote: Plain.clean(quote), note: Plain.clean(note), why: why, full: all, plain: plain ?? "", same: same)
+                let r = await gate.ask(name, title: Plain.clean(title), quote: Plain.clean(quote), note: Plain.clean(note), why: why, full: all, fileReview: fileReview, plain: plain ?? "", same: same)
                 guard r == .yes else { throw Refusal(await gate.refused(r)) }
                 try await still()
             }
@@ -136,11 +143,15 @@ public struct Toolbox: Sendable {
         /// Throwaway files in a Scratch folder don't need an old version kept.
         func scratch(_ p: String) -> Bool { p.contains("/Scratch/") }
         func short(_ p: String) -> String { places.short(p) }
+        func check(_ access: Access) throws { if case .never(let reason) = access { throw Refusal(reason) } }
         /// Only existing captures. A new name, a restricted path or a permanent deletion stays exact.
         func source(_ raw: String, changing: Bool = false) throws -> String {
             let path = places.full(raw)
+            try check(places.read(path))
+            if changing { try check(places.write(path)) }
             guard places.read(path) == .free, !(changing && scratch(path)) else { return path }
             let file = try Files.capture(path)
+            try check(places.read(file))
             if changing, file != path, places.write(path) != .free, places.write(file) != places.write(path) { return path }
             return file
         }
@@ -157,7 +168,7 @@ public struct Toolbox: Sendable {
             try await c.pass(c.places.read(p), quote: base(p), note: "In \(c.short(up(p)))", same: "read \(c.name) \(p)")
             do {
                 seen[p] = Files.version(p)      // looked at first, so a change while it's being read is noticed later
-                let r = try Files.read(p, from: a["from"].int ?? 1, lines: a["lines"].int ?? 2000)
+                let r = try Files.read(p, from: a["from"].int ?? 1, lines: a["lines"].int ?? 2000, places: c.places)
                 if case .text(let t) = r, paths.count > 1 { out.append(.text("=== \(c.short(p))\n\(t)")) } else { out.append(r) }
             } catch let e as Refusal { if paths.count == 1 { throw e }; out.append(.text("=== \(c.short(p))\n\(e)")) }
         }
@@ -174,46 +185,61 @@ public struct Toolbox: Sendable {
     }
 
     /// Shared by write and edit: asks if needed, keeps the old version, swaps in the new one.
-    private func save(_ new: Data, _ p: String, old: Data?, _ c: Caller) async throws -> [Content] {
-        let text = String(decoding: new, as: UTF8.self), was = old.map { String(decoding: $0, as: UTF8.self) }, d = Files.difference(was, text, name: base(p)), before = Files.version(p); var access = c.places.write(p), s = stat()
+    private func save(_ new: Data, _ p: String, raw: String, old: Data?, before: Files.Version?, _ c: Caller) async throws -> [Content] {
+        let text = String(decoding: new, as: UTF8.self), was = old.map { String(decoding: $0, as: UTF8.self) }, d = Files.difference(was, text, name: base(p))
+        var access = c.places.write(p), s = stat()
         if access == .free, lstat(p, &s) == 0, s.st_mode & S_IFMT == S_IFREG, s.st_nlink > 1 { access = .ask("change a file that's also somewhere else") }
+        if case .ask = access {
+            if let hour = await c.hour(for: raw, path: p) {
+                return try await c.saveDuringHour(hour, new, p, before: before)
+            }
+            if old == nil { try c.guideCreation(in: up(p)) }
+        }
+        let parent = up(p), original = access == .free ? nil : Settings.Folder.Identity(parent)
         try await c.pass(access, quote: d.quote, note: d.note, full: access == .free ? nil : c.short(p) + "\n" + Files.change(was, text))
+        try await c.still()
+        guard c.places.full(raw) == p, original == nil || Settings.Folder.Identity(parent) == original else { throw Refusal("The destination changed. Try again.") }
         let draft = try Files.draft(new, for: p), kept: String?
         do {
             kept = try await c.commit {
-                guard Files.version(p) == before else { throw Refusal("The file changed while you were waiting. Read it again.") }
+                guard c.places.full(raw) == p, original == nil || Settings.Folder.Identity(parent) == original,
+                      Files.version(p) == before else { throw Refusal("The file changed while you were waiting. Read it again.") }
                 let kept = old != nil && !c.scratch(p) ? try c.keep.copy(p, topic: c.places.place(p)) : nil
-                try Files.swap(draft, p); return kept
+                if old == nil { try Files.move(draft, p) } else { try Files.swap(draft, p) }; return kept
             }
         } catch { unlink(draft); throw error }
         try await gate.finish(c, (old == nil ? "made " : "changed ") + base(p), "\(d.note)\nIn \(c.short(up(p)))", saw: [p: Files.version(p)].compactMapValues { $0 }, touched: [p], anyway: true)
         return [.text("Saved \(c.short(p)). \(d.note)." + (kept.map { " Old version: \(c.keep.place($0, c.places))" } ?? ""))]
     }
     private func write(_ a: JSON, _ c: Caller) async throws -> [Content] {
-        let p = c.places.full(try need(a, "path")); guard let text = a["text"].string else { throw Refusal("`text` is missing.") }
+        let raw = try need(a, "path"), p = c.places.full(raw); guard let text = a["text"].string else { throw Refusal("`text` is missing.") }
+        try c.check(c.places.write(p)); try c.check(c.places.read(p))
         guard !Files.isFolder(p) else { throw Refusal("That's a folder.") }
         var old: Data?
-        if let now = Files.version(p) {
+        let before = Files.version(p)
+        if let now = before {
             guard !p.lowercased().hasSuffix(".xlsx") else { throw Refusal("Excel sheets can only be read here.") }
-            let (seen, other) = await gate.seen(c.name, p); guard let seen else { throw Refusal("There's already a file there. Read it first, or use edit.") }
+            let (seen, other) = await gate.seen(c.me, p); guard let seen else { throw Refusal("There's already a file there. Read it first, or use edit.") }
             guard seen == now else { throw Refusal(other ?? "The file changed since you read it. Read it again.") }
             old = try Files.contents(p, most: 1 << 31)
         }
-        return try await save(Data(text.utf8), p, old: old, c)
+        return try await save(Data(text.utf8), p, raw: raw, old: old, before: before, c)
     }
     private func edit(_ a: JSON, _ c: Caller) async throws -> [Content] {
-        let p = c.places.full(try need(a, "path")), find = try need(a, "old"); guard let new = a["new"].string else { throw Refusal("`new` is missing.") }
+        let raw = try need(a, "path"), p = c.places.full(raw), find = try need(a, "old"); guard let new = a["new"].string else { throw Refusal("`new` is missing.") }
+        try c.check(c.places.write(p))
         guard !p.lowercased().hasSuffix(".xlsx") else { throw Refusal("Excel sheets can only be read here.") }
         try await c.pass(c.places.read(p), quote: base(p), note: "To change part of it", same: "read \(c.name) \(p)")
-        guard let old = try? Files.contents(p), String(validating: old, as: UTF8.self) != nil else { throw Refusal("There's no text file at \(c.short(p)).") }
+        guard let before = Files.version(p), let old = try? Files.contents(p), String(validating: old, as: UTF8.self) != nil else { throw Refusal("There's no text file at \(c.short(p)).") }
         let (text, n) = Files.replace(old, Data(find.utf8), Data(new.utf8))
         guard n > 0 else { throw Refusal("`old` isn't in the file. Read it again and copy the text exactly.") }
         guard n == 1 || a["all"].bool == true else { throw Refusal("`old` is there \(n) times. Add more of the text around it, or set all.") }
-        return try await save(text, p, old: old, c)
+        return try await save(text, p, raw: raw, old: old, before: before, c)
     }
 
     private func move(_ a: JSON, _ c: Caller) async throws -> [Content] {
         let from = try c.source(need(a, "from"), changing: true), to = c.places.full(try need(a, "to")), same = Places.fold(from) == Places.fold(to)
+        try c.check(c.places.write(from)); try c.check(c.places.write(to))
         guard Files.isThere(from) else { throw Refusal("There's nothing at \(c.short(from)).") }
         guard same || !Files.isThere(to) else { throw Refusal("There's already something at \(c.short(to)). Give the full new path.") }
         guard same || !Places.inside(to, from) else { throw Refusal("A folder can't go inside itself.") }
@@ -228,9 +254,9 @@ public struct Toolbox: Sendable {
         let paths = try a["paths"].strings.map { forever ? c.places.full($0) : try c.source($0, changing: true) }
         guard !paths.isEmpty else { throw Refusal("`paths` is missing.") }
         guard Set(paths).count == paths.count else { throw Refusal("The same file was listed twice.") }
-        for p in paths where !Files.isThere(p) { throw Refusal("There's nothing at \(c.short(p)).") }
         let may = paths.map(c.places.write), what = paths.count == 1 ? base(paths[0]) : "\(paths.count) things"
         for m in may { if case .never(let why) = m { throw Refusal(why) } }
+        for p in paths where !Files.isThere(p) { throw Refusal("There's nothing at \(c.short(p)).") }
         let homes = Set(paths.map { c.places.place(up($0)) }).sorted(), all = paths.map { c.short($0) + (Files.isFolder($0) ? "/" : "") }.joined(separator: "\n")
         let facts = "\(Files.weigh(paths)), inside \(homes.count > 4 ? "\(homes.count) places" : homes.formatted(.list(type: .and).locale(Locale(identifier: "en_GB"))))"
         let gone = forever || zip(paths, may).allSatisfy { c.scratch($0) && $1 == .free }, risky = may.filter { $0 != .free }
@@ -246,13 +272,14 @@ public struct Toolbox: Sendable {
 
     private func run(_ a: JSON, _ c: Caller, ticket: String) async throws -> [Content] {
         let command = try need(a, "command")
+        if a["outside"].bool == true, c.places.hasExclusions { throw Refusal("Some folders are off limits. Run this command inside the wall.") }
         // Most agents try this first when they're asked for an app. The wall would only say that the app doesn't exist, so it's simply opened, behind the owner's windows.
         if let app = Explain.opens(command), c.me.powers.contains(.apps), await hands?.find(app) != nil { return try await open(app, front: false, c) }
         let folder = c.places.full(try need(a, "folder"))
+        try c.check(c.places.read(folder))
         guard Files.isFolder(folder) else { throw Refusal("There's no folder at \(c.short(folder)).") }
         let changes = a["changes"].bool == true, outside = a["outside"].bool == true, internet = a["internet"].bool == true
         let place = c.places.place(folder), root = changes || outside ? c.places.root(of: folder) : nil
-        if case .never(let m) = c.places.read(folder) { throw Refusal(m) }
         if changes, !outside, root == nil { throw Refusal("Commands can only change files in the work folders: \(c.places.told.joined(separator: ", ")). Run it in one of those, or use `outside`.") }
 
         let packages = internet || outside ? Packages.wanted(command) : []
@@ -380,16 +407,11 @@ public struct Toolbox: Sendable {
     private func chrome(_ a: JSON, _ c: Caller) async throws -> [Content] {
         guard let hands else { throw Refusal("Chrome isn't available here.") }
         let action = try need(a, "action")
+        guard ["tabs", "open", "read", "press", "type", "close"].contains(action) else { throw Refusal("Unknown Chrome action.") }
+        let reading = action == "read" || action == "tabs"
+        guard (reading ? c.settings.noSeeing : c.settings.noPressing) != true else { throw Refusal("The owner switched off this kind of app access.") }
         try await mayUse("com.google.Chrome", "your Chrome", "use", c)
-        if action == "open" {
-            guard let u = URL(string: try need(a, "url")), ["http", "https"].contains(u.scheme?.lowercased()) else { throw Refusal("Only web addresses can be opened.") }
-        }
-        if action == "press", let n = a["name"].string, Self.isFinal(n) { try await c.pass(.ask("press \"\(Plain.clean(n, 40))\" in Chrome"), quote: n, note: "This can't be taken back") }
-        try await c.still()
-        let r = try await hands.chrome(action, a)
-        await gate.done(c.name, ["tabs": "looked at your Chrome tabs", "open": "opened a page in Chrome", "read": "read a page in Chrome", "press": "pressed a button in Chrome", "type": "typed in Chrome", "close": "closed a Chrome tab"][action] ?? "used Chrome",
-            a["url"].string.flatMap { URL(string: $0)?.host() } ?? "")
-        return r
+        return try await Browser.run(action, a, c, hands)
     }
 }
 

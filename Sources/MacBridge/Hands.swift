@@ -83,11 +83,13 @@ actor MacHands: Hands {
     private static let fields = [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXEnabledAttribute, kAXChildrenAttribute, kAXPlaceholderValueAttribute, kAXHelpAttribute]
     private static let useful: Set<String> = ["AXButton", "AXLink", "AXTextField", "AXTextArea", "AXComboBox", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXSlider", "AXStaticText", "AXHeading", "AXImage", "AXTab", "AXCell", "AXRow", "AXDisclosureTriangle", "AXIncrementor", "AXSwitch", "AXMenuItem"]
 
-    private func list(_ id: String, _ pid: pid_t) throws -> (title: String, lines: [String]) {
+    private func list(_ id: String, _ pid: pid_t) throws -> (title: String, lines: [String], frame: CGRect) {
+        things[id] = nil
         guard AXIsProcessTrusted() else { throw Refusal("MacBridge can't see into apps yet. The owner turns it on in MacBridge, Setup, \"Press buttons in apps\".") }
         let app = AXUIElementCreateApplication(pid); AXUIElementSetMessagingTimeout(app, 3)
         AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)     // Electron apps stay silent without this
-        guard let top = window(app) else { return ("no open window", []) }
+        guard let top = window(app) else { return ("no open window", [], .zero) }
+        var windowFrame = CGRect.zero
         var found: [String: Thing] = [:], lines: [String] = [], n = 0
         func go(_ e: AXUIElement, _ depth: Int) {
             guard depth < 45, n < 350 else { return }
@@ -98,6 +100,7 @@ actor MacHands: Hands {
             var p = CGPoint.zero, s = CGSize.zero
             if CFGetTypeID(v[5]) == AXValueGetTypeID() { AXValueGetValue(v[5] as! AXValue, .cgPoint, &p) }
             if CFGetTypeID(v[6]) == AXValueGetTypeID() { AXValueGetValue(v[6] as! AXValue, .cgSize, &s) }
+            if depth == 0 { windowFrame = CGRect(origin: p, size: s) }
             let name = [text(2), text(3), text(9), text(10)].first { !$0.isEmpty } ?? "", value = secret ? "(hidden)" : v[4] is String ? text(4) : (v[4] as? NSNumber).map { "\($0)" } ?? ""
             if Self.useful.contains(role), !(name.isEmpty && value.isEmpty && ["AXStaticText", "AXImage", "AXCell", "AXRow"].contains(role)) {
                 n += 1; let k = "e\(n)"
@@ -108,19 +111,23 @@ actor MacHands: Hands {
             for c in v[8] as? [AXUIElement] ?? [] { go(c, depth + 1) }
         }
         go(top, 0); things[id] = found
-        return ((get(top, kAXTitleAttribute) as? String) ?? "", lines)
+        return ((get(top, kAXTitleAttribute) as? String) ?? "", lines, windowFrame)
     }
 
     func look(_ id: String, picture: Bool) async throws -> [Content] {
         let pid = try await process(id), l = try list(id, pid)
         var out: [Content] = [.text("Window: \(l.title)\n" + l.lines.joined(separator: "\n"))]
-        if picture { do { out.append(try await shot(pid)) } catch { out.append(.text((error as? Refusal)?.description ?? "No picture: \(error.localizedDescription)")) } }
+        if picture { do { out.append(try await shot(pid, WindowMatch(l.title, l.frame))) } catch { out.append(.text((error as? Refusal)?.description ?? "No picture: \(error.localizedDescription)")) } }
         return out
     }
-    private func shot(_ pid: pid_t) async throws -> Content {
+    private func shot(_ pid: pid_t, _ target: WindowMatch) async throws -> Content {
         guard CGPreflightScreenCaptureAccess() else { throw Refusal("No picture: the owner hasn't turned on \"See your apps\" in MacBridge, Setup.") }
         let all = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
-        guard let w = all.windows.filter({ $0.owningApplication?.processID == pid && $0.windowLayer == 0 && $0.frame.width > 80 }).max(by: { ($0.isOnScreen ? 1e9 : 0) + $0.frame.width * $0.frame.height < ($1.isOnScreen ? 1e9 : 0) + $1.frame.width * $1.frame.height }) else { throw Refusal("No picture: it has no open window.") }
+        let windows = all.windows.filter { $0.owningApplication?.processID == pid && $0.windowLayer == 0 && $0.frame.width > 80 }
+        guard let index = target.index(in: windows.map { WindowMatch($0.title ?? "", $0.frame) }) else {
+            throw Refusal("No picture: couldn't match the window to its controls. Look again.")
+        }
+        let w = windows[index]
         let c = SCStreamConfiguration(), scale = min(1.5, 1600 / max(w.frame.width, w.frame.height))
         c.width = Int(w.frame.width * scale); c.height = Int(w.frame.height * scale); c.showsCursor = false
         let i = try await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: w), configuration: c)
@@ -204,16 +211,147 @@ actor MacHands: Hands {
 
     // MARK: Chrome
 
-    func chrome(_ action: String, _ a: JSON) async throws -> [Content] {
-        _ = try await process("com.google.Chrome")
-        let ask = JSON.object(["action": .string(action), "tab": a["tab"], "url": a["url"], "name": a["name"], "into": a["into"], "text": a["text"]])
-        let raw = try await script(Self.chromeScript, String(decoding: ask.line, as: UTF8.self))
-        guard let r = JSON.parse(Data(raw.utf8)) else { throw Refusal("Chrome gave no answer.") }
-        if let e = r["error"].string {
-            if e.contains("AppleScript is turned off") || e.contains("JavaScript through AppleScript") { throw Refusal("Chrome keeps pages closed to other apps. The owner turns on View, Developer, \"Allow JavaScript from Apple Events\" in Chrome once.") }
-            throw Refusal(e)
+    private struct Target {
+        let tab, url: String
+        let page, element: AXUIElement
+        let control: WebPage.Control
+    }
+    private var targets: [String: Target] = [:]
+
+    func chrome(_ action: String, _ a: JSON, still: @MainActor @Sendable () throws -> Void) async throws -> [Content] {
+        let page = ["inspect", "read", "press", "type"].contains(action)
+        if page && !AXIsProcessTrusted() { throw Refusal("Turn on “Press buttons in apps” in MacBridge Setup to use Chrome pages.") }
+        let pid = try await process("com.google.Chrome")
+        let inspect = action == "inspect" || action == "read"
+        let tab = a["tab"].string ?? "", url = a["url"].string ?? ""
+        func metadata(_ step: String) async throws -> JSON {
+            try await still()
+            // Chrome's ordinary tab commands only. Neither typed text nor page scripts go to osascript.
+            let args: JSON = ["action": .string(step), "tab": .string(tab), "url": .string(url)]
+            let raw = try await script(Self.chromeScript, String(decoding: args.line, as: UTF8.self))
+            guard let r = JSON.parse(Data(raw.utf8)) else { throw Refusal("Chrome gave no answer.") }
+            if let e = r["error"].string { throw Refusal(e) }
+            return r
         }
-        return [.text(r["say"].string ?? "Done.")]
+        let info = try await metadata(page ? (inspect ? "select" : "verify") : action)
+        if !page {
+            if let say = info["say"].string { return [.text(say)] }
+            return [.text(String(decoding: info.line, as: UTF8.self))]
+        }
+        let changed = Refusal("Chrome’s tab or field changed. Read the page again.")
+        guard let x = info["x"].number, let y = info["y"].number, let width = info["width"].number,
+              let height = info["height"].number, let title = info["title"].string else { throw changed }
+        let box = CGRect(x: x, y: y, width: width, height: height)
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 2)
+        AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        let windows = get(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
+        guard let index = WindowMatch("", box).index(in: windows.map({ WindowMatch("", frame($0)) })) else { throw changed }
+        let window = windows[index]
+        let agent = a["agent"].string ?? "", color = a["color"].string ?? ""
+        func mark(_ rect: CGRect, paused: Bool) async {
+            guard Self.top() == pid, let front = self.window(app), CFEqual(front, window) else { return }
+            let note = paused ? "Paused · Continue in Chrome" : a["why"].string ?? ""
+            await ChromeMark.show(rect.intersection(box), [agent, note].filter { !$0.isEmpty }.joined(separator: " · "), color)
+        }
+        let area: AXUIElement, data: WebPage, handles: [AXUIElement]
+        do {
+            try WebPage.check(title + " " + (URL(string: url)?.path ?? ""))
+            (area, data, handles) = try contents(window, url)
+        } catch let error as Refusal {
+            if error.description == WebPage.handoff.description { await mark(box, paused: true) }
+            throw error
+        }
+        guard try await metadata("verify") == info, address(area) == url else { throw changed }
+        try await still()
+        if action == "read" {
+            await mark(frame(area), paused: false)
+            return [.text(title + "\n" + url + "\n\n" + data.summary)]
+        }
+        guard let key = a["marker"].string, let name = a["into"].string ?? a["name"].string else { throw changed }
+        let i: Int
+        do { i = try data.find(name, field: a["into"].string != nil) }
+        catch let error as Refusal {
+            if error.description == WebPage.handoff.description { await mark(box, paused: true) }
+            throw error
+        }
+        let e = handles[i], control = data.controls[i]
+        guard get(e, kAXEnabledAttribute) as? Bool == true else { throw changed }
+        if inspect {
+            if targets.count >= 32 { targets.removeAll() }
+            targets[key] = Target(tab: tab, url: url, page: area, element: e, control: control)
+            await mark(frame(e), paused: false)
+            let result: JSON = ["label": .string(control.name), "link": .string(control.link)]
+            return [.text(String(decoding: result.line, as: UTF8.self))]
+        }
+        guard let before = targets.removeValue(forKey: key), before.tab == tab, before.url == url,
+              before.control == control, CFEqual(before.page, area), CFEqual(before.element, e),
+              control.name == a["label"].string, control.link == a["link"].string else { throw changed }
+        // The same native element can become a password field while the tab check is in flight.
+        var fresh = WebPage()
+        guard address(area) == url, try collect(e, attributes(e), in: &fresh),
+              fresh.controls.first == control else { throw changed }
+        if action == "press", !control.field {
+            guard AXUIElementPerformAction(e, kAXPressAction as CFString) == .success else { throw Refusal("Chrome couldn't press that control.") }
+            return [.text("Pressed “\(control.name)”.")]
+        }
+        guard action == "type", control.field, let text = a["text"].string else { throw changed }
+        // Address the exact element. Never send keystrokes to the focused app or change the clipboard.
+        guard AXUIElementSetAttributeValue(e, kAXValueAttribute as CFString, text as CFString) == .success else {
+            throw Refusal("Chrome doesn’t allow direct typing in that field.")
+        }
+        guard get(e, kAXValueAttribute) as? String == text else { throw Refusal("Chrome didn’t confirm the text. Check before typing again.") }
+        return [.text("Typed into “\(control.name)”.")]
+    }
+
+    private func frame(_ e: AXUIElement) -> CGRect {
+        var p = CGPoint.zero, size = CGSize.zero
+        guard let a = get(e, kAXPositionAttribute), CFGetTypeID(a) == AXValueGetTypeID(),
+              let b = get(e, kAXSizeAttribute), CFGetTypeID(b) == AXValueGetTypeID(),
+              AXValueGetValue(a as! AXValue, .cgPoint, &p), AXValueGetValue(b as! AXValue, .cgSize, &size) else { return .zero }
+        return CGRect(origin: p, size: size)
+    }
+    private func address(_ e: AXUIElement) -> String? { (get(e, kAXURLAttribute) as? URL)?.absoluteString }
+
+    private static let pageAttributes = [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
+                                         kAXPlaceholderValueAttribute, kAXChildrenAttribute, kAXHelpAttribute]
+    private func attributes(_ e: AXUIElement) throws -> [CFTypeRef] {
+        var raw: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(e, Self.pageAttributes as CFArray, [], &raw) == .success,
+              let v = raw as? [CFTypeRef], v.count == Self.pageAttributes.count, v[0] is String else {
+            throw Refusal("Chrome’s controls changed. Read the page again.")
+        }
+        return v
+    }
+    private func collect(_ e: AXUIElement, _ v: [CFTypeRef], in page: inout WebPage) throws -> Bool {
+        let role = v[0] as! String
+        let names = [2, 3, 4, 6].compactMap { v[$0] as? String }.filter { !$0.isEmpty }
+        let name = names.first ?? ""
+        let label = role == "AXStaticText" ? get(e, kAXValueAttribute) as? String ?? name : name
+        let caption = role == "AXButton" ? get(e, kAXValueAttribute) as? String ?? "" : ""
+        return try page.add(role, v[1] as? String ?? "", label, otherNames: Array(names.dropFirst()),
+                            caption: caption, link: role == "AXLink" ? address(e) ?? "" : "")
+    }
+    private func contents(_ window: AXUIElement, _ url: String) throws -> (AXUIElement, WebPage, [AXUIElement]) {
+        let unavailable = Refusal("Chrome hasn’t shown one complete page yet. Read it again when it’s ready.")
+        var root: AXUIElement?, data = WebPage(), handles: [AXUIElement] = [], count = 0
+        func visit(_ e: AXUIElement, _ depth: Int, _ inside: Bool) throws {
+            count += 1
+            guard count <= 5000, depth < 80 else { throw unavailable }
+            let v = try attributes(e), role = v[0] as! String
+            if role == "AXWebArea" {
+                if inside { return } // embedded documents need their own approval
+                guard root == nil, address(e) == url else { throw unavailable }
+                root = e
+            } else if inside {
+                if try collect(e, v, in: &data) { handles.append(e) }
+                if WebPage.Control.fields.contains(role) { return }
+            }
+            for child in v[5] as? [AXUIElement] ?? [] { try visit(child, depth + 1, inside || role == "AXWebArea") }
+        }
+        try visit(window, 0, false)
+        guard let root else { throw unavailable }
+        return (root, data, handles)
     }
     /// The request travels as an argument, never as part of the script, so a page or an agent can't add code to it.
     private func script(_ code: String, _ argument: String) async throws -> String {
@@ -232,33 +370,35 @@ actor MacHands: Hands {
     private static let chromeScript = #"""
     function run(argv) {
       const a = JSON.parse(argv[0]), c = Application('Google Chrome');
-      const page = function (a) {
-        const seen = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && s.display !== 'none'; };
-        const words = (e) => (e.getAttribute('aria-label') || (e.labels && e.labels[0] && e.labels[0].innerText) || e.innerText || e.placeholder || e.value || e.title || e.name || '').trim().replace(/\s+/g, ' ').slice(0, 100);
-        const pressable = () => [...document.querySelectorAll('a[href],button,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],input[type=submit],input[type=button],input[type=checkbox],input[type=radio],summary')].filter(seen);
-        const fields = () => [...document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]),textarea,select,[contenteditable=true],[role=textbox]')].filter(seen);
-        const pick = (list, want) => { const w = want.trim().toLowerCase(), t = list.map((e) => [e, words(e).toLowerCase()]); const x = t.filter((p) => p[1] === w); const y = x.length ? x : t.filter((p) => p[1].includes(w)); return y.length ? y[0][0] : null; };
-        if (a.action === 'read') return { say: document.title + '\n' + location.href + '\n\n' + (document.body ? document.body.innerText : '').slice(0, 60000) + '\n\nButtons and links: ' + [...new Set(pressable().map(words).filter(Boolean))].slice(0, 150).join(' | ') + '\nFields: ' + fields().map(words).filter(Boolean).slice(0, 40).join(' | ') };
-        if (a.action === 'press') { const e = pick(pressable(), a.name); if (!e) return { error: 'There is nothing called "' + a.name + '" on the page.' }; const n = words(e); e.scrollIntoView({ block: 'center' }); e.click(); return { say: 'Pressed "' + n + '".' }; }
-        if (a.action === 'type') {
-          const e = pick(fields(), a.into || ''); if (!e) return { error: 'There is no field called "' + a.into + '".' };
-          if (e.type === 'password' || /cc-|card|cvc|cvv|otp|one-time/i.test((e.autocomplete || '') + ' ' + (e.name || '') + ' ' + (e.id || ''))) return { error: 'Agents never type passwords, codes or card numbers.' };
-          e.focus();
-          if (e.isContentEditable) document.execCommand('insertText', false, a.text);
-          else { const p = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement : e.tagName === 'SELECT' ? HTMLSelectElement : HTMLInputElement; Object.getOwnPropertyDescriptor(p.prototype, 'value').set.call(e, a.text); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }
-          return { say: 'Typed into "' + words(e) + '".' };
-        }
-      };
       try {
         const open = [];
-        c.windows().forEach((w) => { if (w.mode() !== 'incognito') w.tabs().forEach((t, i) => open.push({ w, t, i, id: w.id() + '-' + t.id() })); });
-        if (a.action === 'tabs') return JSON.stringify({ say: open.map((o) => o.id + '  ' + o.t.title() + '  ' + o.t.url()).join('\n') || 'No open tabs.' });
-        if (a.action === 'open') { let w = c.windows().find((x) => x.mode() !== 'incognito'); if (!w) { c.Window().make(); w = c.windows().find((x) => x.mode() !== 'incognito'); } const was = w.activeTabIndex(); const t = c.Tab({ url: a.url }); w.tabs.push(t); const n = w.tabs[w.tabs.length - 1]; if (was) w.activeTabIndex = was; return JSON.stringify({ say: 'Opened. Tab ' + w.id() + '-' + n.id() }); }
+        c.windows().forEach((w) => { if (w.mode() === 'normal') w.tabs().forEach((t, i) => open.push({ w, t, i, id: w.id() + '-' + t.id() })); });
+        if (a.action === 'tabs') return JSON.stringify({ tabs: open.map(o => {
+          const url = o.t.url(), title = o.t.title();
+          return url === o.t.url() ? { tab: o.id, title, url } : null;
+        }).filter(Boolean) });
+        if (a.action === 'open') {
+          let w = c.windows().find(x => x.mode() === 'normal');
+          if (!w) { c.Window().make(); w = c.windows().find(x => x.mode() === 'normal'); }
+          const was = w.activeTabIndex(), before = w.tabs().map(t => t.id());
+          w.tabs.push(c.Tab({ url: a.url }));
+          const added = w.tabs().filter(t => !before.includes(t.id()));
+          if (was) w.activeTabIndex = was;
+          if (added.length !== 1) return JSON.stringify({ error: 'Chrome opened the page but its tab could not be identified.' });
+          return JSON.stringify({ say: 'Opened. Tab ' + w.id() + '-' + added[0].id() });
+        }
         const o = open.find((x) => x.id === a.tab); if (!o) return JSON.stringify({ error: 'There is no tab ' + a.tab + '. Use the action tabs.' });
+        if (a.action === 'address') return JSON.stringify({ url: o.t.url() });
+        const changed = JSON.stringify({ error: 'The page changed. Please check again.' });
+        if (o.t.url() !== a.url || !/^https?:/.test(a.url)) return changed;
         if (a.action === 'close') { o.t.close(); return JSON.stringify({ say: 'Closed.' }); }
-        if (!/^https?:/.test(o.t.url())) return JSON.stringify({ error: 'That tab is not a web page.' });
-        return o.t.execute({ javascript: 'JSON.stringify((' + page.toString() + ')(' + JSON.stringify(a) + '))' }) || JSON.stringify({ error: 'The page gave no answer.' });
-      } catch (e) { return JSON.stringify({ error: String(e.message || e) }); }
+        if (a.action === 'select' && o.w.activeTabIndex() !== o.i + 1) o.w.activeTabIndex = o.i + 1;
+        const bounds = o.w.bounds(), title = o.t.title();
+        if (o.w.id() + '-' + o.w.activeTab().id() !== a.tab || o.t.url() !== a.url) return changed;
+        return JSON.stringify({ x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, title });
+      } catch (e) {
+        return JSON.stringify({ error: 'Chrome could not complete that step.' });
+      }
     }
     """#
 }

@@ -221,7 +221,7 @@ struct TeamPage: View {
             Text("\(d.from.name) and \(d.into.name) come in through the same app. Are they one agent?").type(15).padding(.leading, 6)
             Spacer()
             Button("Keep both") { gate.keepApart(d) }.buttonStyle(Quiet(height: 40, wide: false, fill: .clear))
-            Button("Merge into \(d.into.name)") { Task { await desk.loosen("merge \(d.from.name) into \(d.into.name)") { gate.merge(d.from.id, into: d.into.id); said = "\(d.from.name) is \(d.into.name) now." } } }.buttonStyle(Quiet(height: 40, wide: false, fill: Look.lilac.opacity(0.16)))
+            Button("Merge into \(d.into.name)") { Task { await desk.loosen("merge \(d.from.name) into \(d.into.name)") { if gate.merge(d.from, into: d.into) { said = "\(d.from.name) is \(d.into.name) now." } } } }.buttonStyle(Quiet(height: 40, wide: false, fill: Look.lilac.opacity(0.16)))
         }.padding(.horizontal, 18).frame(width: 1100, height: 72).background(Look.panel, in: .rect(cornerRadius: 18)).padding(.top, 14)
     }
 

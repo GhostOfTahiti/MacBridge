@@ -6,6 +6,8 @@ public struct Settings: Codable, Sendable, Equatable {
         public var path: String, label: String
         public init(path: String, label: String) { self.path = path; self.label = label }
     }
+    public var assignments: [Assignment]?
+    var folders: [String: Folder]?
     public var owner: String
     /// Folders where agents work without asking. "{agent}" stands for the agent's own name, and "{app}" for every folder that's there already, such as one for each AI app.
     public var work: [String]
@@ -45,6 +47,7 @@ public enum Access: Equatable, Sendable {
 public struct Places: Sendable {
     public let home: String, support: String, trash: String, work: [String]
     let guarded: [Settings.Guarded], secretFolders: [String]
+    private let userSecrets: Set<[UInt8]>
     /// The work folders as an agent reads them. With a folder for each app, that's its own one, or how to find it when it has none yet.
     public var told: [String] {
         said.flatMap { w in
@@ -55,6 +58,9 @@ public struct Places: Sendable {
     private let said: [String], agent: String
     /// MacBridge's own folders that are closed for this agent. Empty for a developer.
     let closed: [String]
+    let readOnly: [String], hidden: [String], assigned: [String]
+    public var hasExclusions: Bool { !readOnly.isEmpty || !hidden.isEmpty }
+    private let noWrite: [[UInt8]], noRead: [[UInt8]]
     /// The same places the way the disk compares names. Working them out takes time, so it's done once.
     private let k: (home: [UInt8], support: [UInt8], library: [UInt8], work: [[UInt8]], guarded: [[UInt8]], secret: [[UInt8]], closed: [[UInt8]], trash: [UInt8], open: [[UInt8]])
 
@@ -71,12 +77,44 @@ public struct Places: Sendable {
         return "/(" + secretNames.map(any).joined(separator: "|") + "|[^/]*(" + secretEnds.map(any).joined(separator: "|") + ")|[^/]*" + any("private") + "[^/]*" + any(".pem") + ")$"
     }()
 
-    public init(_ s: Settings, agent: String, home: String = NSHomeDirectory(), support: String? = nil, developer: Bool = false) {
+    public init(_ s: Settings, agent: String, home: String = NSHomeDirectory(), support: String? = nil, developer: Bool = false, stableID: UUID? = nil) {
         self.home = home; self.support = Places.real(support ?? home + "/Library/Application Support/MacBridge", home: home)
         func full(_ p: String) -> String { Places.real(p, home: home) }
-        said = s.work; self.agent = agent; trash = full(s.trash); work = s.work.flatMap { Places.each($0, agent, home, opens: true) }; guarded = s.guarded.flatMap { g in Places.each(g.path, agent, home, opens: false).map { .init(path: $0, label: g.label) } }
+        var blocked: [String] = [], locked: [String] = [], mine: [String] = [], changed = Set<String>()
+        for (line, folder) in s.folders ?? [:] {
+            let path = Settings.fixed(line, home: home)
+            guard full(path) != path || Settings.Folder.Identity(path) != folder.identity else { continue }
+            changed.insert(line)
+            // A replacement never inherits a grant. A moved restriction stays shut pending approval.
+            blocked.append(path)
+            if let moved = folder.moved() { blocked.append(moved) }
+            else if !s.work.contains(line) || (s.assignments ?? []).contains(where: { $0.path == line }) ||
+                        s.secret.contains(line) || s.guarded.contains(where: { $0.path == line }) || s.own?.contains(line) == true {
+                blocked.append("/")
+            }
+        }
+        for rule in s.assignments ?? [] {
+            let path = Settings.fixed(rule.path, home: home)
+            guard path.hasPrefix("/"), path == full(rule.path), !changed.contains(rule.path),
+                  s.folders?[rule.path] != nil else { blocked.append(changed.contains(rule.path) ? path : "/"); continue }
+            if stableID == rule.agent { mine.append(rule.path) }
+            else if rule.mode == .private { blocked.append(path) }
+            else { locked.append(path) }
+        }
+        assigned = mine.map(full)
+        hidden = blocked; readOnly = locked; noRead = blocked.map(Places.fold); noWrite = locked.map(Places.fold)
+        let available = (s.work + mine).filter { line in
+            let path = Settings.fixed(line, home: home)
+            return !changed.contains(line) && !blocked.contains { Places.inside(path, $0) } && !locked.contains { Places.inside(path, $0) }
+        }
+        said = available; self.agent = agent; trash = full(s.trash)
+        work = available.flatMap { Places.each($0, agent, home, opens: true) }
+        guarded = s.guarded.flatMap { g in Places.each(g.path, agent, home, opens: false).map { .init(path: $0, label: g.label) } }
         // Some people keep the real .ssh somewhere else and link to it, so both places count.
-        secretFolders = Places.secretHome.flatMap { n -> [String] in let a = home + "/" + n; guard Places.hasLink(n, in: home) else { return [a] }; let b = Places.real(a, home: home); return a == b ? [a] : [a, b] } + s.secret.map(full); closed = developer ? [] : (s.own ?? []).map(full)
+        let builtIn = Places.secretHome.flatMap { n -> [String] in let a = home + "/" + n; guard Places.hasLink(n, in: home) else { return [a] }; let b = Places.real(a, home: home); return a == b ? [a] : [a, b] }
+        let extra = s.secret.map(full)
+        userSecrets = Set(extra.map(Places.fold)).subtracting(builtIn.map(Places.fold))
+        secretFolders = builtIn + extra; closed = developer ? [] : (s.own ?? []).map(full)
         let f = Places.fold, library = home + "/Library"
         k = (f(home), f(self.support), f(library), work.map(f), guarded.map { f($0.path) }, secretFolders.map(f), closed.map(f), f(trash), Places.openLibrary.map { f(library + "/" + $0) })
     }
@@ -86,8 +124,12 @@ public struct Places: Sendable {
     /// A line from the owner's lists as real paths: one, or one for every folder that "{app}" stands for. A work folder there can't be a shortcut: an agent could leave one in its own folder that opens another place for somebody else.
     private static func each(_ line: String, _ agent: String, _ home: String, opens: Bool) -> [String] {
         let line = line.replacingOccurrences(of: "{agent}", with: agent)
-        guard let app = line.range(of: "/{app}") else { return [real(line, home: home)] }
-        let top = real(String(line[..<app.lowerBound]), home: home)
+        guard let app = line.range(of: "/{app}") else {
+            let path = real(line, home: home)
+            return opens && fold(path) != fold(Settings.fixed(line, home: home)) ? [] : [path]
+        }
+        let fixed = String(line[..<app.lowerBound]), top = real(fixed, home: home)
+        if opens && fold(top) != fold(Settings.fixed(fixed, home: home)) { return [] }
         return Files.names(top).sorted().compactMap { n in
             var s = stat(); guard lstat(top + "/" + n, &s) == 0, s.st_mode & S_IFMT == S_IFDIR else { return nil }
             let said = top + "/" + n + line[app.upperBound...], at = real(said, home: home)
@@ -95,9 +137,15 @@ public struct Places: Sendable {
         }
     }
     /// A folder line as somebody types it: "~/AI/[app]/[their name]". Nil when there's no such folder.
-    public static func line(_ typed: String, home: String = NSHomeDirectory()) -> String? {
+    public static func line(_ typed: String, home: String = NSHomeDirectory(), allowFile: Bool = false) -> String? {
         var p = words(typed.trimmingCharacters(in: .whitespaces)); while p.count > 1, p.hasSuffix("/") { p.removeLast() }
-        guard p.hasPrefix("~/") || p.hasPrefix("/"), p.count > 2, Files.isFolder((p.hasPrefix("~/") ? home + p.dropFirst() : p).components(separatedBy: "/[")[0]) else { return nil }
+        guard p.hasPrefix("~/") || p.hasPrefix("/"), p.count > 2 else { return nil }
+        let path = p.hasPrefix("~/") ? home + p.dropFirst() : p
+        var info = stat()
+        if allowFile, !p.contains("{"), !p.contains("/["), lstat(path, &info) == 0,
+           info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1, real(path, home: home) == path { return p }
+        let base = path.components(separatedBy: "/[app]")[0].components(separatedBy: "/[their name]")[0]
+        guard Files.isFolder(base) else { return nil }
         return p.replacingOccurrences(of: "[their name]", with: "{agent}").replacingOccurrences(of: "[app]", with: "{app}")
     }
     /// The same line as the owner reads it.
@@ -155,6 +203,7 @@ public struct Places: Sendable {
     }
     /// What nobody gets to, not even by asking.
     private func shut(_ p: [UInt8], _ verb: String) -> Access? {
+        if noRead.contains(where: { Places.inside(p, $0) }) { return .never("That folder is private.") }
         if Places.inside(p, k.support) { return .never("That's MacBridge's own data. No agent can \(verb) it.") }
         // Devices, and macOS's hidden second names for every file, such as /.nofollow/Users and /.vol.
         if p.starts(with: "/dev/".utf8) || p.starts(with: "/.".utf8) { return .never("That isn't an ordinary file. Use its own path.") }
@@ -162,12 +211,21 @@ public struct Places: Sendable {
     }
     /// `path` must come from `full`.
     public func read(_ path: String) -> Access { let p = Places.fold(path); return shut(p, "open") ?? (isSecret(p) ? .ask("open a private file") : .free) }
-    public func write(_ path: String) -> Access { rule(Places.fold(path)) ?? .ask("change something in \(place(path))") }
+    public func write(_ path: String) -> Access {
+        let p = Places.fold(path)
+        var s = stat()
+        let file = userSecrets.contains(p) && lstat(path, &s) == 0 && s.st_mode & S_IFMT == S_IFREG && s.st_nlink == 1
+        return rule(p, privateFile: file) ?? .ask("change something in \(place(path))")
+    }
     /// Nil for ordinary places outside the work folders.
-    private func rule(_ p: [UInt8]) -> Access? {
+    private func rule(_ p: [UInt8], privateFile: Bool = false) -> Access? {
         if let no = shut(p, "change") { return no }
+        if noWrite.contains(where: { Places.inside(p, $0) || Places.inside($0, p) }) || noRead.contains(where: { Places.inside($0, p) }) {
+            return .never("That folder or something inside it is reserved.")
+        }
+        if assigned.contains(where: { Places.inside(Places.fold($0), p) }) { return .never("That folder holds a reserved folder.") }
         if Places.inside(p, Places.system) || k.work.contains(p) || p == k.home { return .never("That folder itself can't be changed.") }
-        if ([k.support, k.trash] + k.secret + k.closed).contains(where: { Places.inside($0, p) }) { return .never("That folder holds things agents can't move.") }
+        if ([k.support, k.trash] + k.closed).contains(where: { Places.inside($0, p) }) || k.secret.contains(where: { (!privateFile || $0 != p) && Places.inside($0, p) }) { return .never("That folder holds things agents can't move.") }
         if isSecret(p) { return .ask("change a private file") }
         if let g = k.guarded.firstIndex(where: { Places.inside(p, $0) || Places.inside($0, p) }) { return .ask("change \(guarded[g].label)") }
         if Places.inside(p, k.trash) { return .ask("change something in the trash") }
@@ -178,7 +236,8 @@ public struct Places: Sendable {
     public func root(of path: String) -> String? {
         let p = Places.fold(path)
         guard case .free? = rule(p + Array("/x".utf8)), let w = work.indices.filter({ Places.inside(p, k.work[$0]) }).max(by: { work[$0].count < work[$1].count }) else { return nil }
-        return path.dropFirst(work[w].count).split(separator: "/").first.map { work[w] + "/" + $0 } ?? work[w]
+        let root = path.dropFirst(work[w].count).split(separator: "/").first.map { work[w] + "/" + $0 } ?? work[w]
+        return hidden.contains { Places.inside($0, root) } ? nil : root
     }
     /// A short name people recognise, such as "Website" or "Pictures".
     public func place(_ path: String) -> String {

@@ -49,9 +49,17 @@ enum Files {
         return at < d.count ? d.prefix(at) : d
     }
 
-    static func read(_ path: String, from: Int, lines: Int) throws -> Content {
+    static func read(_ path: String, from: Int, lines: Int, places: Places? = nil) throws -> Content {
         if isFolder(path) {
-            let names = try FileManager.default.contentsOfDirectory(atPath: path).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            let approved = places?.read(path) != .free
+            let names = try FileManager.default.contentsOfDirectory(atPath: path).filter { name in
+                guard let places else { return true }
+                switch places.read(places.full(path + "/" + name)) {
+                case .never: return false
+                case .ask: return approved
+                case .free: return true
+                }
+            }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
             return .text(names.isEmpty ? "(empty folder)" : names.prefix(500).map { isFolder(path + "/" + $0) ? $0 + "/" : $0 }.joined(separator: "\n") + (names.count > 500 ? "\n… and \(names.count - 500) more" : ""))
         }
         let kind = (path as NSString).pathExtension.lowercased(), isPicture = ["png", "jpg", "jpeg", "gif", "webp", "heic", "tiff", "bmp"].contains(kind); var d = try contents(path, most: isPicture || kind == "pdf" ? 1 << 31 : 50_000_000)
@@ -165,7 +173,7 @@ enum Files {
         var todo = [""], want = attrlist(); let size = 1 << 18, room = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16); defer { room.deallocate() }
         want.bitmapcount = u_short(ATTR_BIT_MAP_COUNT); want.commonattr = attrgroup_t(ATTR_CMN_RETURNED_ATTRS) | attrgroup_t(ATTR_CMN_NAME | ATTR_CMN_OBJTYPE | ATTR_CMN_MODTIME | ATTR_CMN_CHGTIME | ATTR_CMN_FILEID); want.fileattr = attrgroup_t(ATTR_FILE_DATALENGTH)
         while let rel = todo.popLast() {
-            let f = open(rel.isEmpty ? root : root + "/" + rel, O_RDONLY | O_DIRECTORY | O_CLOEXEC); guard f >= 0 else { continue }; defer { close(f) }
+            let f = open(rel.isEmpty ? root : root + "/" + rel, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW_ANY); guard f >= 0 else { continue }; defer { close(f) }
             while case let n = getattrlistbulk(f, &want, room, size, 0), n > 0 {
                 var one = room
                 for _ in 0..<n {
@@ -185,7 +193,9 @@ enum Files {
         let end = Date.now.addingTimeInterval(seconds), skip: Set = ["node_modules", ".git", "target", ".build", "DerivedData"], like = "*\(name ?? "")*"; var found: [String] = []
         walk(root, into: { !skip.contains(($0 as NSString).lastPathComponent) && p.read(root + "/" + $0) == .free }) { rel, folder, v in
             let last = rel.split(separator: "/").last.map(String.init) ?? rel
-            if text == nil ? !(folder && skip.contains(last)) : !folder && v.size < 50_000_000, name?.isEmpty != false || fnmatch(like, last, FNM_CASEFOLD) == 0 { found.append(root + "/" + rel) }
+            if text == nil ? !(folder && skip.contains(last)) : !folder && v.size < 50_000_000,
+               name?.isEmpty != false || fnmatch(like, last, FNM_CASEFOLD) == 0, p.read(root + "/" + rel) == .free,
+               !p.hasExclusions || p.read(p.full(root + "/" + rel)) == .free { found.append(root + "/" + rel) }
             return end > .now
         }
         guard let text else { return found.sorted() }

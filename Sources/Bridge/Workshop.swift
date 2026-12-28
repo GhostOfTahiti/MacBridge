@@ -57,6 +57,13 @@ extension Gate {
     func status() -> String {
         func list(_ p: [String]) -> String { p.isEmpty ? "none" : p.joined(separator: ", ") }
         let s = settings, off = Set(Power.allCases)
+        let assignments = (s.assignments ?? []).map { rule in
+            let name = team.first { $0.stableID == rule.agent }?.name ?? "removed agent"
+            return "\(rule.path) (\(name), \(rule.mode.rawValue))"
+        }
+        let paths = s.work + s.guarded.map(\.path) + s.secret + (s.own ?? []) + (s.assignments ?? []).map(\.path)
+        let moves = paths.compactMap { path in s.suggestedMove(for: path, home: person).map { "\(path) → \($0)" } }
+        let possible = similarCards.map { "\($0.from.name) and \($0.into.name) via \($0.app)" } ?? "none"
         let people = team.map { a in
             "- \(a.name), \(a.role), in \(a.group)" + (a.isDeveloper ? ", developer" : trumpLeft(a.id) != nil ? ", holds the trump card" : "") + (a.resting ? ", paused" : "") + ". " + (a.makers.isEmpty ? "No way in yet" : "Through " + a.makers.map(\.words).joined(separator: " and "))
                 + (off.subtracting(a.powers).isEmpty ? "" : ". Off: " + off.subtracting(a.powers).map(\.rawValue).sorted().joined(separator: ", ")) + (a.apps.isEmpty ? "" : ". Apps: " + a.apps.joined(separator: ", "))
@@ -67,6 +74,8 @@ extension Gate {
         Work folders: \(list(s.work))
         Asks every time: \(list(s.guarded.map(\.path)))
         Private: \(list(s.secret))
+        Assigned folders: \(list(assignments))
+        Moved, waiting for your approval: \(list(moves))
         Only for developers: \(list(s.own ?? []))
         Trash: \(s.trash)
         Seeing apps: \(s.noSeeing == true ? "off" : "on"). Using apps: \(s.noPressing == true ? "off" : "on")
@@ -75,6 +84,7 @@ extension Gate {
 
         Team
         \(people.joined(separator: "\n"))
+        Possible duplicate: \(possible)
 
         Refused or failed since MacBridge opened
         \(trail.isEmpty ? "nothing" : trail.joined(separator: "\n"))

@@ -11,11 +11,15 @@ import Testing
     private static func shut(_ id: pid_t, _ what: String, _ kind: Int32, _ which: String) -> Bool { found!(id, what, kind | 0x4000_0000, 0, 0, 0, 0, 0, which) != 0 }      // the extra bit: don't write it in the log
 
     @Test func whatAsksIsShutInsideTheWall() async throws {
-        let w = try await World(), f = FileManager.default; try #require(Self.found != nil); var s = await w.gate.settings; s.own = [w.root + "/work/Bridge"]; await w.gate.change(s); let set = s
+        let w = try await World(), f = FileManager.default; try #require(Self.found != nil); var s = await w.gate.settings; s.own = [w.root + "/work/Bridge"]
         // Somebody whose real .ssh is somewhere else, with a link to it.
         try f.createDirectory(atPath: w.root + "/work/App/dots", withIntermediateDirectories: true); try f.removeItem(atPath: w.root + "/home/.ssh"); try f.createSymbolicLink(atPath: w.root + "/home/.ssh", withDestinationPath: w.root + "/work/App/dots")
-        let folders = ["work/App", "work/App/Sources", "work/App/dots", "work/Bridge", "work/Other", "work", "rules", "rules/deep", "secret", "outside", "trash", "support", "support/History", "home", "home/Desktop", "home/Library", "home/Library/Mail", "home/Library/Caches", "home/Library/Caches/x", "home/.aws", "home/.config/gh", "home/.config/other", "home/.docker"]
+        let folders = ["work/App", "work/App/Sources", "work/App/dots", "work/App/Reserved", "work/App/Hidden", "work/Bridge", "work/Other", "work", "rules", "rules/deep", "secret", "outside", "trash", "support", "support/History", "home", "home/Desktop", "home/Library", "home/Library/Mail", "home/Library/Caches", "home/Library/Caches/x", "home/.aws", "home/.config/gh", "home/.config/other", "home/.docker"]
         for d in folders { try f.createDirectory(atPath: w.root + "/" + d, withIntermediateDirectories: true) }
+        s.assignments = [.init(path: w.project + "/Reserved", agent: UUID(), mode: .write),
+                         .init(path: w.project + "/Hidden", agent: UUID(), mode: .private)]
+        s.rememberFolders()
+        let set = s
         let names = ["a.txt", ".env", ".ENV", "Key.PEM", "id_rsa", "ID_RSA", "x.p12", "X.P12", "my.Keychain-DB", "server-PRIVATE.pem", "public.pem", ".env.example", "env", "id_rsa.pub", ".netrc", ".zsh_history", "gate.json", "config", "keychain.pass"]
         for d in folders { for n in names { f.createFile(atPath: w.root + "/\(d)/\(n)", contents: Data("x".utf8)) } }
         for developer in [false, true] {
@@ -36,9 +40,9 @@ import Testing
             // For Tests/proofs.py, which reasons about every path there can be.
             if !developer, let to = ProcessInfo.processInfo.environment["MACBRIDGE_WALL"] {
                 func all(_ x: [String]) -> JSON { .array(x.map { .string($0) }) }
-                let guarded = p.guarded.map(\.path), profile = Wall.profile(p, writable: [project], internet: false)
+                let guarded = p.guarded.map(\.path) + p.readOnly, profile = Wall.profile(p, writable: [project], internet: false)
                 try JSON.object(["profile": .string(profile), "names": all(Places.secretNames), "ends": all(Places.secretEnds), "temp": .string(p.full(NSTemporaryDirectory())), "library": .string(p.home + "/Library"),
-                    "open": all(Places.openLibrary), "writable": all([project]), "guarded": all(guarded), "trash": .string(p.trash), "support": .string(p.support), "closed": all(p.closed), "secret": all(p.secretFolders)]).line.write(to: URL(fileURLWithPath: to))
+                    "open": all(Places.openLibrary), "writable": all([project]), "guarded": all(guarded), "trash": .string(p.trash), "support": .string(p.support), "closed": all(p.closed + p.hidden), "secret": all(p.secretFolders)]).line.write(to: URL(fileURLWithPath: to))
             }
             #expect(wrong.isEmpty, "\(wrong.count) of \(asked): \(wrong.prefix(8).joined(separator: "; "))")
         }

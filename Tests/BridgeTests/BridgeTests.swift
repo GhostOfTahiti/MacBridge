@@ -75,7 +75,7 @@ struct NoHands: Hands {
     func label(_ id: String, _ element: String) async -> String? { nil }
     func look(_ id: String, picture: Bool) async throws -> [Content] { [] }
     func use(_ id: String, steps: [JSON], still: @Sendable () async throws -> Void) async throws -> [Content] { [] }
-    func chrome(_ action: String, _ a: JSON) async throws -> [Content] { [] }
+    func chrome(_ action: String, _ a: JSON, still: @MainActor @Sendable () throws -> Void) async throws -> [Content] { [] }
 }
 
 @Suite(.timeLimit(.minutes(2))) struct PlacesTests {
@@ -321,7 +321,7 @@ struct OneApp: Hands {
         for s in steps { try await still(); did.value = (did.value ?? []) + [s]; await after() }
         return []
     }
-    func chrome(_ action: String, _ a: JSON) async throws -> [Content] { did.value = (did.value ?? []) + [a]; return [] }
+    func chrome(_ action: String, _ a: JSON, still: @MainActor @Sendable () throws -> Void) async throws -> [Content] { did.value = (did.value ?? []) + [a]; return [] }
 }
 
 /// Once the gate shuts, or something is taken back, nothing that waited for a yes may still happen.

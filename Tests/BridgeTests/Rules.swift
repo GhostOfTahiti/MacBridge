@@ -29,6 +29,22 @@ func forAll(_ times: Int, line: Int = #line, isolation: isolated (any Actor)? = 
 // MARK: Places
 
 @Suite struct PlaceRules {
+    @Test func privateNamesStayOutOfListsAndSearch() async throws {
+        let w = try await World(), fm = FileManager.default
+        var settings = await w.gate.settings
+        let path = w.project + "/Sources"
+        settings.assignments = [.init(path: path, agent: UUID(), mode: .private)]
+        settings.rememberFolders()
+        let places = Places(settings, agent: "Ann")
+        try await forAll(32) { d, _ in
+            let label = "Shortcut-\(d.next())"
+            try fm.createSymbolicLink(atPath: w.project + "/" + label, withDestinationPath: path)
+            guard case .text(let list) = try Files.read(w.project, from: 1, lines: 200, places: places),
+                  list.contains("a.txt"), !list.contains("Sources"), !list.contains(label) else { return "listed a private name" }
+            let paths = Files.search(w.project, name: d.of(["", label, "Sources", "b.txt"]), text: nil, places)
+            return paths.allSatisfy { $0 == w.project + "/a.txt" } ? nil : "found a private name"
+        }
+    }
     @Test func copiedCaptureNamesStayInOneFolder() async throws {
         let w = try await World()
         try await forAll(40) { d, _ in
@@ -299,6 +315,82 @@ func forAll(_ times: Int, line: Int = #line, isolation: isolated (any Actor)? = 
         }
         return (r, nil)
     }
+    @Test func privateFilesCanBeReviewedButParentsStayClosed() async throws {
+        let w = try World()
+        try await forAll(25) { d, _ in
+            let path = w.project + "/draft\(d.upTo(10000)).txt"
+            try Data("draft".utf8).write(to: URL(fileURLWithPath: path))
+            var settings = w.gate.settings
+            settings.secret.append(path)
+            let p = Places(settings, agent: "Ann", home: w.root + "/home")
+            guard case .ask = p.read(path), case .ask = p.write(path), case .never = p.write(w.project),
+                  case .never = p.write(w.root + "/secret") else { return "wrong access for a private file or its parent" }
+            return nil
+        }
+    }
+
+    @Test func replacementAndMergedCardsMustReadAgain() async throws {
+        try await forAll(16) { d, _ in
+            let w = try World(), g = w.gate, file = w.project + "/a.txt"
+            _ = try await w.call("read", ["paths": .string(file)])
+            guard let card = g.agent("Ann"), g.seen(card, file).0 != nil else { return "missed the read" }
+            if d.chance(2) {
+                g.remove(card); g.update(card)
+            } else {
+                var other = card; other.name = "Other"; other.stableID = nil
+                g.update(other)
+                guard let added = g.agent("Other"), g.merge(added, into: card) else { return "merge failed" }
+            }
+            return g.seen(g.team[0], file).0 == nil ? nil : "another card inherited the read"
+        }
+    }
+
+    @Test func privateFieldsStayClosedAfterInspection() async throws {
+        try await forAll(24) { d, _ in
+            var page = WebPage()
+            _ = try page.add("AXTextField", "", "Search")
+            let secure = d.chance(2), hidden = d.of(["Verification code", "PIN", "Password", "Card number"])
+            do {
+                _ = try page.add("AXTextField", secure ? "AXSecureTextField" : "", "Search", otherNames: secure ? [] : ["Search", hidden])
+                return "accepted a sensitive field after an ordinary label"
+            } catch is Refusal { return nil }
+        }
+    }
+
+    @Test func browserUsesTheWholeCaption() async throws {
+        try await forAll(36) { d, _ in
+            var page = WebPage()
+            let caption = d.of(["Delete", "Pay", "Submit", "Publish", "Send", "Buy"])
+            _ = try page.add("AXButton", "", "Continue", caption: caption)
+            let i = try page.find("Continue", field: false)
+            return Toolbox.isFinal(page.controls[i].name) ? nil : "ignored button caption \(caption)"
+        }
+    }
+
+    @Test func mergingCardsKeepsTheStricterWebsiteRule() async throws {
+        let w = try World(), site = "https://docs.example"
+        try await forAll(48) { d, _ in
+            let g = Gate(folder: w.root + "/cards/" + UUID().uuidString, person: w.root)
+            let choices: [SiteRule?] = [nil, .never, .ask, .free]
+            let left = d.of(choices), right = d.of(choices)
+            for (name, rule) in [("A", left), ("B", right)] {
+                var card = Agent(name: name, role: "", group: "Group", color: "")
+                card.makers = [w.maker]; g.update(card)
+                if let rule { try g.setSiteRule(rule, origin: site, for: g.team.last!) }
+            }
+            let a = g.team[0], b = g.team[1]
+            if d.chance(4) {
+                let replaced = d.of([a, b])
+                g.remove(replaced); g.update(replaced)
+                return g.merge(a, into: b) || g.team.count != 2 ? "merged a replacement card" : nil
+            }
+            guard g.merge(a, into: b) else { return "merge failed" }
+            let actual = g.siteRule(site, for: g.team[0])
+            if left == .never || right == .never { return actual == .never ? nil : "lost a block" }
+            if left == .free && right == .free { return actual == .free ? nil : "lost shared access" }
+            return actual == .free ? "inherited a website without approval" : nil
+        }
+    }
     /// Whatever is done to the cards: nobody is lost, nobody is there twice, and a file that's opened again says the same.
     @Test func cardsStayWhole() async throws {
         let w = try World()
@@ -543,6 +635,16 @@ func forAll(_ times: Int, line: Int = #line, isolation: isolated (any Actor)? = 
 // MARK: In front
 
 @Suite struct FrontRules {
+    @Test func picturesBelongToTheWindowWithTheControls() async throws {
+        try await forAll(500) { d, _ in
+            let frame = CGRect(x: d.upTo(200), y: d.upTo(200), width: 320, height: 240)
+            let panel = WindowMatch("Panel", frame), large = WindowMatch("Main", frame.insetBy(dx: -300, dy: -200))
+            let i = d.upTo(2), windows = i == 0 ? [panel, large] : [large, panel]
+            guard panel.index(in: windows) == i, panel.index(in: [large]) == nil,
+                  panel.index(in: [panel, panel]) == nil else { return "mixed controls and picture" }
+            return nil
+        }
+    }
     /// Every order of six moments, with everything the owner can do in between: the owner gets an app at the second try at the latest,
     /// keeps it then, and an agent alone never does.
     @Test func theOwnerAlwaysWinsAndAnAgentNeverDoes() {

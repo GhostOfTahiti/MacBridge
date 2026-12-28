@@ -18,10 +18,11 @@ enum Wall {
         let library = p.home + "/Library"
         let open = Places.openLibrary.map { "(subpath \(quote(library + "/" + $0)))" }.joined(separator: " ")
         let loose = writable + ["/private/tmp", p.full(NSTemporaryDirectory())], write = loose.map { "(subpath \(quote($0)))" }.joined(separator: " ")      // the last two are for throwaway files, macOS empties them by itself
-        let guarded = (p.guarded.map(\.path) + p.closed + [p.support, p.trash]).map { "(subpath \(quote($0)))" }.joined(separator: " ")
+        let protected = p.closed + p.hidden + p.readOnly + [p.support, p.trash]
+        let guarded = (p.guarded.map(\.path) + protected).map { "(subpath \(quote($0)))" }.joined(separator: " ")
         // Moving a folder would carry a guarded one inside it away, so the folders above guarded ones stay put. Outside the loose folders nothing can be moved anyway.
         var up = Set(writable)
-        for path in p.guarded.map(\.path) + p.secretFolders + p.closed + [p.support, p.trash] { for root in loose where Places.inside(path, root) { var at = path[...]; while at.count > root.count, up.insert(String(at)).inserted, let cut = at.lastIndex(of: "/") { at = at[..<cut] }; up.insert(root) } }
+        for path in p.guarded.map(\.path) + p.secretFolders + protected + p.assigned { for root in loose where Places.inside(path, root) { var at = path[...]; while at.count > root.count, let cut = at.lastIndex(of: "/") { up.insert(String(at)); at = at[..<cut] }; up.insert(root) } }
         let above = up.sorted().map { "(literal \(quote($0)))" }.joined(separator: " ")
         let closed = p.closed.map { " (subpath \(quote($0)))" }.joined()
         let names = "(regex #\"\(Places.secretPattern)\")"
@@ -46,6 +47,10 @@ enum Wall {
         (allow network-outbound (remote ip "localhost:*"))
         (deny network-outbound (remote ip "localhost:18789") (remote ip "localhost:18790"))
         """
+        if !p.hidden.isEmpty {
+            let privatePaths = p.hidden.map { "(subpath \(quote($0)))" }.joined(separator: " ")
+            rules += "\n(deny file-read* process-exec* \(privatePaths))"
+        }
         if internet {
             rules += """
 

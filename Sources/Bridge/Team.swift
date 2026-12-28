@@ -24,26 +24,85 @@ extension Gate {
 
     // MARK: The same agent twice
 
-    /// Two cards that come in through the same app on this Mac, so they may be one agent. `into` is the one that would stay.
+    /// A suggestion only. Sharing an internet connection alone says nothing about identity.
     public struct Twins: Equatable, Sendable { public let from: Agent, into: Agent; public let app: String; var key: String { [from.name, into.name].map { $0.lowercased() }.sorted().joined(separator: "|") } }
-    public var twins: Twins? {
+    public var twins: Twins? { match(similarNames: false) }
+    var similarCards: Twins? { match(similarNames: true) }
+    private func match(similarNames: Bool) -> Twins? {
+        func longer(_ name: String, than short: String) -> Bool {
+            let words = { (s: String) in s.split { !$0.isLetter && !$0.isNumber }.map { Places.fold(String($0)) } }
+            let a = words(name), b = words(short)
+            return !b.isEmpty && a.count > b.count && (a.starts(with: b) || a.suffix(b.count).elementsEqual(b))
+        }
         for (i, a) in team.enumerated() { for b in team.dropFirst(i + 1) where !a.isCalled(b.name) {
-            // Many agents may share a connection from the internet. There it only looks like one agent when a card has the app's own name.
-            guard let m = a.makers.first(where: { m in b.makers.contains { $0.mark == m.mark && $0.app == m.app } && (!m.isWeb || [a, b].contains { $0.isCalled(m.app) }) }) else { continue }
+            let related = similarNames && (longer(a.name, than: b.name) || longer(b.name, than: a.name))
+            guard let m = a.makers.first(where: { m in
+                b.makers.contains { $0.app == m.app && ($0.mark == m.mark || related) }
+                    && (!m.isWeb || related || a.isCalled(m.app) || b.isCalled(m.app))
+            }) else { continue }
             let worth = { (x: Agent) in (x.isCalled(m.app) ? 0 : 4) + (x.photo == nil ? 0 : 2) + (x.saysDeveloper ? 1 : 0) }, d = worth(b) > worth(a) ? Twins(from: a, into: b, app: m.app) : Twins(from: b, into: a, app: m.app)
             if settings.apart?.contains(d.key) != true { return d }
         } }
         return nil
     }
     public func keepApart(_ d: Twins) { var s = settings; s.apart = (s.apart ?? []) + [d.key]; change(s) }
-    /// Makes one card of two. The one that stays keeps its own switches, and answers to the other's name when it comes through the other's app.
-    public func merge(_ from: Agent.ID, into: Agent.ID) {
-        guard from != into, let a = team.first(where: { $0.id == from }), team.contains(where: { $0.id == into }) else { return }
-        remove(a)
-        change(into) { x in
-            x.makers += a.makers.filter { m in !x.makers.contains { $0.mark == m.mark } }
-            x.also = (x.also ?? []) + [a.name] + (a.also ?? []); if x.photo == nil { x.photo = a.photo }
+    struct Merge: Sendable {
+        let from: Agent, into: Agent
+        init?(_ a: Agent, _ b: Agent, settings: Settings) {
+            guard a.id != b.id, let first = a.stableID, let second = b.stableID, first != second,
+                  !(settings.assignments ?? []).contains(where: { $0.agent == first || $0.agent == second }) else { return nil }
+            from = a; into = b
         }
+        var summary: String {
+            let powers = from.powers.intersection(into.powers).map(\.rawValue).sorted()
+            let apps = into.apps.filter(from.apps.contains)
+            return ["Merge \(from.name) into \(into.name). All connections and earlier names will use \(into.name)’s folders.",
+                    "Keep \(into.name) \(from.resting || into.resting ? "paused" : "active"). End temporary access.",
+                    "Powers: \(powers.isEmpty ? "none" : powers.joined(separator: ", ")).",
+                    "Allowed apps: \(apps.isEmpty ? "none" : apps.joined(separator: ", "))."].joined(separator: "\n")
+        }
+    }
+    /// For any two cards, including ones we wouldn't suggest. Never apply a yes to a replacement card.
+    @discardableResult public func requestMerge(_ from: Agent.ID, into: Agent.ID) async -> Bool {
+        let before = settings
+        guard let a = team.first(where: { $0.id == from }), let b = team.first(where: { $0.id == into }),
+              let plan = Merge(a, b, settings: before) else { return false }
+        guard await ask("MacBridge", title: "merge \(a.name) into \(b.name)", quote: a.makers.map(\.words).joined(separator: ", "),
+                        note: "These connections will use \(b.name)’s folders. Only switches on for both stay on.", why: "", full: plan.summary, here: true) == .yes,
+              settings == before else { return false }
+        return merge(a, into: b)
+    }
+    /// Called only after Desk.loosen or requestMerge. Never carry a temporary grant across a merge.
+    public func merge(_ from: Agent.ID, into: Agent.ID) {
+        guard let a = team.first(where: { $0.id == from }), let b = team.first(where: { $0.id == into }) else { return }
+        merge(a, into: b)
+    }
+    /// Use the actual cards shown for approval. A replacement can have the same name and group.
+    @discardableResult public func merge(_ a: Agent, into b: Agent) -> Bool {
+        guard team.first(where: { $0.id == a.id }) == a, team.first(where: { $0.id == b.id }) == b,
+              Merge(a, b, settings: settings) != nil, (try? combineWebsites(a, into: b)) != nil else { return false }
+        detach(a, mergingInto: b); endTrump(b.id); takeBack(b.name)
+        for job in jobs.values where job.agent == b.name { job.stop("The cards were merged. Start the command again.") }
+        change(b.id) { x in
+            x.powers.formIntersection(a.powers); x.apps.removeAll { !a.apps.contains($0) }
+            x.resting = x.resting || a.resting
+            for m in a.makers {
+                if let i = x.makers.firstIndex(where: { $0.mark == m.mark }) {
+                    if let last = m.last, last > (x.makers[i].last ?? .distantPast) { x.makers[i].last = last }
+                    if !a.isDeveloper(from: m) { x.developer?.removeAll { $0 == m.mark } }
+                } else {
+                    x.makers.append(m)
+                    if x.saysDeveloper && a.isDeveloper(from: m) { x.developer = (x.developer ?? []) + [m.mark] }
+                }
+            }
+            for name in [a.name] + (a.also ?? []) where !x.isCalled(name) && !x.wasCalled(name) { x.also = (x.also ?? []) + [name] }
+            for title in [a.title] + (a.otherTitles ?? []) where !title.isEmpty && title != x.title {
+                if x.title.isEmpty { x.title = title }
+                else if x.otherTitles?.contains(title) != true { x.otherTitles = (x.otherTitles ?? []) + [title] }
+            }
+            if x.photo == nil { x.photo = a.photo }
+        }
+        return true
     }
 
     // MARK: Ways in that nobody uses

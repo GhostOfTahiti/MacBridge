@@ -19,7 +19,12 @@ public struct Maker: Codable, Sendable, Equatable {
 }
 
 public struct Agent: Codable, Sendable, Identifiable, Equatable {
-    public var name: String, role: String, group: String, color: String      // `role` is the platform: Claude, Codex …
+    public var name: String, role: String, group: String, color: String
+    public var stableID: UUID? = UUID()
+    // Keep the owner's words under the old key so an older app can read and edit them.
+    public var title: String { get { role } set { role = newValue } }
+    public var platform: String { makers.map(\.app).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ", ") }
+    public var otherTitles: [String]?
     public var photo: String?                  // a file name in the Photos folder
     public var makers: [Maker] = []            // approved with Touch ID
     public var powers: Set<Power> = Set(Power.allCases)
@@ -68,6 +73,7 @@ public struct Time: Sendable {
     public let agent: String, title: String, quote: String, note: String, why: String, made: Date
     /// Everything a yes allows, word for word: the whole command, every file, every changed line. `quote` is only its short form.
     public let full: String
+    public let fileReview: FileReview?
     /// True when the short form leaves something out.
     var isLong: Bool { full != quote }
     /// What shows when the pointer rests on the text. Empty when the card already says it all.
@@ -89,8 +95,8 @@ public struct Time: Sendable {
     public internal(set) var answer: Answer?
     @ObservationIgnored var waiting: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored var buzzed = false
-    init(id: String, agent: String, title: String, quote: String, note: String, why: String, full: String, plain: String = "", here: Bool = false, there: Bool = false, lasts: Double = Ask.patience, made: Date, until: Date?) {
-        self.id = id; self.agent = agent; self.title = title; self.quote = quote; self.note = note; self.why = why; self.full = full; self.plain = plain; self.here = here; self.there = there; self.lasts = lasts; self.made = made; self.until = until
+    init(id: String, agent: String, title: String, quote: String, note: String, why: String, full: String, fileReview: FileReview? = nil, plain: String = "", here: Bool = false, there: Bool = false, lasts: Double = Ask.patience, made: Date, until: Date?) {
+        self.id = id; self.agent = agent; self.title = title; self.quote = quote; self.note = note; self.why = why; self.full = full; self.fileReview = fileReview; self.plain = plain; self.here = here; self.there = there; self.lasts = lasts; self.made = made; self.until = until
     }
 }
 
@@ -136,6 +142,8 @@ public struct Time: Sendable {
     @ObservationIgnored var held: [String: Task<[Content], Error>] = [:]
     @ObservationIgnored var touched: [String: (agent: String, at: Date)] = [:]
     @ObservationIgnored private var number = 0
+    @ObservationIgnored var fileHours: [Agent.ID: FileHour] = [:]
+    @ObservationIgnored var fileRules = 0
     /// What was refused or failed, for developers. Forgotten when MacBridge closes.
     @ObservationIgnored var trail: [String] = []
 
@@ -149,7 +157,13 @@ public struct Time: Sendable {
         chmod(folder, 0o700)
         let file = folder + "/gate.json"
         if let d = FileManager.default.contents(atPath: file) {
-            if let s = try? JSONDecoder().decode(Saved.self, from: d) { settings = s.settings; team = s.team; shut = s.shut; links = s.links ?? []; phones = s.phones ?? []; bringAlong(d) } else {
+            if let s = try? JSONDecoder().decode(Saved.self, from: d),
+               Set(s.team.compactMap(\.stableID)).count == s.team.compactMap(\.stableID).count,
+               (s.settings.assignments ?? []).allSatisfy({ s.settings.folders?[$0.path] != nil }) {
+                settings = s.settings.fromDisk; team = s.team; shut = s.shut; links = s.links ?? []; phones = s.phones ?? []
+                settings.rememberFolders(home: person)
+                bringAlong(d)
+            } else {
                 // A broken file must never open the gate wider: keep it shut and say so.
                 settings = .fresh; team = []; shut = true; trouble = "gate.json can't be read, so the gate stays shut."
             }
@@ -157,12 +171,17 @@ public struct Time: Sendable {
         deeds = [-86_400, 0].flatMap { Gate.read(historyFile(.now.addingTimeInterval($0)), once: false).reversed() }.filter { $0.at > .now.addingTimeInterval(-86_400) }
     }
 
-    /// Settings from before 1.1.0. Old versions go to the Mac's own Trash from now on, and the old file is kept beside the new one.
+    /// Migrate older Trash settings and give each existing card its own permanent identity.
     private func bringAlong(_ old: Data) {
-        guard settings.made == nil else { return }
-        FileManager.default.createFile(atPath: folder + "/gate before 1.1.0.json", contents: old, attributes: [.posixPermissions: 0o600])
-        if !settings.usesMacTrash { settings.oldTrash = settings.trash; settings.trash = Settings.macTrash }
-        settings.made = "1.1.0"; save()
+        guard settings.made == nil || team.contains(where: { $0.stableID == nil }) else { return }
+        if settings.made == nil {
+            FileManager.default.createFile(atPath: folder + "/gate before 1.1.0.json", contents: old, attributes: [.posixPermissions: 0o600])
+            if !settings.usesMacTrash { settings.oldTrash = settings.trash; settings.trash = Settings.macTrash }
+            settings.made = "1.1.0"
+        }
+        // An old app may have rewritten the file. Never recover permissions by matching names.
+        for i in team.indices where team[i].stableID == nil { team[i].stableID = UUID() }
+        save()
     }
 
     // MARK: Saving
@@ -170,7 +189,7 @@ public struct Time: Sendable {
     func save() {
         guard trouble == nil, !folder.isEmpty else { return }
         let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        guard let d = try? e.encode(Saved(settings: settings, team: team, shut: shut, links: links, phones: phones)) else { return }
+        guard let d = try? e.encode(Saved(settings: settings.forDisk, team: team, shut: shut, links: links, phones: phones)) else { return }
         FileManager.default.createFile(atPath: folder + "/gate.new", contents: d, attributes: [.posixPermissions: 0o600])
         rename(folder + "/gate.new", folder + "/gate.json")
     }
@@ -234,16 +253,22 @@ public struct Time: Sendable {
     /// Adds a card, or replaces the one with the same name and group.
     public func update(_ agent: Agent) {
         if team.contains(where: { $0.id == agent.id }) { change(agent.id) { $0 = agent }; return }
-        team.append(agent); ownName(agent); save()
+        var new = agent
+        new.stableID = UUID() // Even a copy of a deleted card is a new identity.
+        team.append(new); ownName(new); save()
     }
     /// Changes one agent as it is right now, so nothing that happened since a card was opened is undone.
     @discardableResult public func change(_ id: Agent.ID, _ edit: (inout Agent) -> Void) -> Agent.ID {
         guard let i = team.firstIndex(where: { $0.id == id }) else { return id }
         let was = team[i], old = was.name; edit(&team[i])
+        team[i].stableID = was.stableID
         if team.indices.contains(where: { $0 != i && team[$0].id == team[i].id }) { team[i].name = old; team[i].group = was.group }      // two cards can't be the same one
         // Getting back into the group, or getting the app back, needs a finger again.
         if let d = team[i].developer { let here = team[i].makers.map(\.mark); team[i].developer = team[i].saysDeveloper ? d.filter(here.contains) : nil }
         let now = team[i]
+        if now.id != id || now.also != was.also || now.makers != was.makers || now.developer != was.developer {
+            fileHours[id] = nil; fileRules += 1
+        }
         if now.id != id { endTrump(id); if now.name != old { ownName(now) } }
         if now.name != old {
             working[old] = nil
@@ -257,21 +282,36 @@ public struct Time: Sendable {
     /// Agents are told apart by name, so two can't share one.
     public func taken(_ name: String, except id: Agent.ID? = nil) -> Bool { team.contains { $0.id != id && $0.isCalled(name) } }
     public func remove(_ agent: Agent) {
+        detach(agent); save()
+    }
+    /// A merge saves the removal and the surviving card together.
+    func detach(_ agent: Agent, mergingInto other: Agent? = nil) {
+        reads = reads.filter { $0.key.card != agent.stableID && $0.key.card != other?.stableID }
+        passes = passes.filter { key, _ in
+            !key.hasPrefix(agent.name + " ") && !(other.map { key.hasPrefix($0.name + " ") } ?? false)
+        }
         team.removeAll { $0.id == agent.id }; working[agent.name] = nil; endTrump(agent.id); takeBack(agent.name)
         for j in jobs.values where j.agent == agent.name { j.stop("\(settings.owner) removed \(agent.name).") }
-        save()
     }
     public func change(_ s: Settings) {
+        var s = s; s.rememberFolders(home: person)
         let was = settings; settings = s; save()
-        let tighter = was.work.contains { !s.work.contains($0) } || s.guarded.contains { !was.guarded.contains($0) } || s.secret.contains { !was.secret.contains($0) } || (s.own ?? []).contains { !(was.own ?? []).contains($0) } || s.noSeeing == true && was.noSeeing != true || s.noPressing == true && was.noPressing != true
-        if tighter { takeBack(nil) }
+        if was != s { fileHours.removeAll(); fileRules += 1 }
+        let tighter = was.assignments != s.assignments || was.work.contains { !s.work.contains($0) } || s.guarded.contains { !was.guarded.contains($0) } || s.secret.contains { !was.secret.contains($0) } || (s.own ?? []).contains { !(was.own ?? []).contains($0) } || s.noSeeing == true && was.noSeeing != true || s.noPressing == true && was.noPressing != true
+        if tighter {
+            takeBack(nil)
+            for job in jobs.values { job.stop("The rules changed. Start the command again.") }
+        }
         if s.address != was.address { onOutside?(true) }
     }
     public func keep(for agent: String) -> Keep { Keep(places(for: agent), agent: agent) }
     /// For Setup: what became of a folder in the lists, and which AI apps can also work without MacBridge.
     public func spot(_ path: String) -> Places.Spot { isDemo ? path.hasSuffix("/Old Rules") ? .gone : path.hasSuffix("/Drafts") ? .shortcut("~/MacBridge/Ideas") : .there : Places.spot(path, home: person) }
     public var asides: [Aside] { isDemo ? [Aside(name: "Codex", can: "Can change its project by itself", how: "In Codex's own settings."), Aside(name: "Claude", can: "Only works in folders you add to a chat", how: nil)] : Aside.all(person) }
-    public func places(for agent: String, developer: Bool = false) -> Places { Places(settings, agent: agent, home: person, support: folder, developer: developer) }
+    public func places(for agent: String, developer: Bool = false, stableID: UUID? = nil) -> Places {
+        let known = team.first { $0.stableID == stableID && $0.isCalled(agent) }
+        return Places(settings, agent: agent, home: person, support: folder, developer: developer, stableID: known?.stableID)
+    }
 
     // MARK: The internet
 
@@ -311,6 +351,7 @@ public struct Time: Sendable {
     /// Whatever waits for a yes is cancelled, for one agent or for everybody, and a yes that wasn't used yet stops counting.
     func takeBack(_ agent: String?) {
         let who = agent.map(Places.fold); if let who { losses[who, default: 0] += 1 } else { shuts += 1 }
+        fileHours = fileHours.filter { who != nil && Places.fold($0.value.agent) != who }
         for a in asks + (trump.map { [$0] } ?? []) where who == nil || who == Places.fold(a.agent) { answer(a, .stopped) }
     }
     public func setResting(_ agent: Agent, _ on: Bool) {
@@ -328,14 +369,15 @@ public struct Time: Sendable {
     /// And all there is to do at its end. What only looked gets nothing any more when the gate shut meanwhile.
     func finish(_ c: Toolbox.Caller, _ what: String, _ detail: String = "", saw: [String: Files.Version] = [:], touched paths: [String] = [], anyway: Bool = false, job: Job? = nil) throws {
         if let job { jobs[job.id] = nil }; if !anyway { try still(c.name, c.stamp) }
-        if reads.count > 5000 { reads = [:] }; for (p, v) in saw { reads[c.name + "|" + p] = v }
+        if reads.count > 5000 { reads = [:] }
+        if let id = c.me.stableID { for (p, v) in saw { reads[Read(card: id, path: p)] = v } }
         for p in paths { touched[p] = (c.name, time.now()) }
         done(c.name, what, detail)
     }
     /// Which version of a file an agent has read, and whether a colleague changed it in the last ten minutes.
-    func seen(_ agent: String, _ path: String) -> (Files.Version?, String?) {
-        let t = touched[path].flatMap { $0.agent != agent && $0.at > time.now().addingTimeInterval(-600) ? $0 : nil }, m = t.map { Int(time.now().timeIntervalSince($0.at) / 60) } ?? 0
-        return (reads[agent + "|" + path], t.map { "\($0.agent) changed this \(m == 0 ? "just now" : "\(m) min ago"). Read it again before you change more." })
+    func seen(_ agent: Agent, _ path: String) -> (Files.Version?, String?) {
+        let t = touched[path].flatMap { $0.agent != agent.name && $0.at > time.now().addingTimeInterval(-600) ? $0 : nil }, m = t.map { Int(time.now().timeIntervalSince($0.at) / 60) } ?? 0
+        return (agent.stableID.flatMap { reads[Read(card: $0, path: path)] }, t.map { "\($0.agent) changed this \(m == 0 ? "just now" : "\(m) min ago"). Read it again before you change more." })
     }
     func whoWorks() -> String {
         let now = working.filter { $0.value.last > time.now().addingTimeInterval(-900) }.map { "\($0.key): \($0.value.doing)" }.sorted(), lately = deeds.suffix(25).reversed().map { "\(Keep.stamp("%H:%M", $0.at)) \($0.agent) \($0.what)" }
@@ -379,11 +421,11 @@ public struct Time: Sendable {
 
     /// Puts a request in front of the owner and waits. Two calls about the same thing share one request.
     /// `full` is what the owner reads when the short `quote` isn't all of it.
-    func ask(_ agent: String, title: String, quote: String, note: String, why: String, full: String? = nil, plain: String = "", same key: String? = nil, here: Bool = false, lasts: Double = Ask.patience) async -> Ask.Answer {
+    func ask(_ agent: String, title: String, quote: String, note: String, why: String, full: String? = nil, fileReview: Ask.FileReview? = nil, plain: String = "", same key: String? = nil, here: Bool = false, lasts: Double = Ask.patience) async -> Ask.Answer {
         guard !shut else { return .stopped }
         let a: Ask, now = stamp(agent)
         if let key, let old = same[key], old.answer == nil, old.full == full ?? quote { a = old } else {
-            a = Ask(id: "ask-\(newNumber())", agent: agent, title: title, quote: quote, note: note, why: why, full: full ?? quote, plain: plain, here: here, lasts: lasts, made: time.now(), until: away ? nil : time.now().addingTimeInterval(lasts))
+            a = Ask(id: "ask-\(newNumber())", agent: agent, title: title, quote: quote, note: note, why: why, full: full ?? quote, fileReview: fileReview, plain: plain, here: here, lasts: lasts, made: time.now(), until: away ? nil : time.now().addingTimeInterval(lasts))
             asks.append(a); if let key { same[key] = a }
             onAsk?(a); if away { buzz(a) }
             Task { await self.watch(a) }
@@ -440,7 +482,8 @@ public struct Time: Sendable {
 
     // MARK: Small memories, all forgotten when MacBridge closes
 
-    @ObservationIgnored private var reads: [String: Files.Version] = [:]
+    private struct Read: Hashable { let card: UUID, path: String }
+    @ObservationIgnored private var reads: [Read: Files.Version] = [:]
     @ObservationIgnored private var passes: [String: Date] = [:]
     @ObservationIgnored private var turns: [String: (agent: String, until: Date)] = [:]
 
