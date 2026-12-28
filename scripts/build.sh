@@ -14,6 +14,7 @@ old=/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk
 [[ "$(xcode-select -p)" == /Library/Developer/CommandLineTools && -d "$old" ]] && export SDKROOT="$old"
 swift=(--scratch-path "$out/swift" --cache-path "$out/swift-cache")
 case "${1:-}" in
+  ''|install) ;;
   test) swift test $swift ;;
   test-only)
     swift+=(--disable-index-store -debug-info-format none)
@@ -29,6 +30,7 @@ case "${1:-}" in
     fi
     swift test $swift
     exit 0 ;;
+  *) echo "Unknown build option. To prepare a release, use scripts/release.sh."; exit 1 ;;
 esac
 # Debug records embed the builder's local source and build paths in the app.
 swift build -c release -debug-info-format none $swift
@@ -43,8 +45,8 @@ sed "s/@VERSION@/$(<VERSION)/" Resources/Info.plist > "$new/Contents/Info.plist"
 # runs, but macOS asks for the permissions again after every build.
 sign="${MACBRIDGE_SIGNING:-$out/signing}"; key="$sign/signing.keychain-db"
 if [[ -f "$key" ]]; then
-  security unlock-keychain -p "$(<"$sign/pass")" "$key"
-  codesign --force --options runtime --timestamp=none --keychain "$key" --sign "MacBridge" --entitlements Resources/app.entitlements "$new"
+  [[ ! -L "$key" && ! -e "$sign/pass" ]] || { echo "Check the signing identity and follow docs/releasing.md for migration."; exit 1; }
+  swift scripts/Signing.swift sign "${sign:A}" "$here/Resources/app.entitlements" "${new:A}"
 elif [[ -n "${MACBRIDGE_SIGNING:-}" ]]; then
   print -u2 "The configured signing key is missing. Nothing was installed."
   exit 1

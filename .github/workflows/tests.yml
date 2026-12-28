@@ -2,6 +2,7 @@ name: Tests
 on:
   push: { branches: [main] }
   pull_request:
+  workflow_dispatch:
 permissions: { contents: read }
 env:
   WRANGLER_VERSION: '4.177.0'
@@ -12,7 +13,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       # A fresh checkout changes timestamps. Only reuse SwiftPM work for identical inputs.
       - &inputs
         id: inputs
@@ -20,8 +21,8 @@ jobs:
           echo "image=$ImageVersion" >> "$GITHUB_OUTPUT"
           touch -t 200101010000 Package.swift Sources/*/*.swift Tests/*/*.swift
       - &compiler
-        uses: actions/cache@v6
-        if: steps.inputs.outputs.image != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: github.event_name != 'workflow_dispatch' && steps.inputs.outputs.image != ''
         with:
           key: swiftpm-${{ github.job }}-${{ runner.arch }}-${{ steps.inputs.outputs.image }}-${{ hashFiles('Package.swift', 'Sources/**', 'Tests/**', 'scripts/build.sh', '.github/workflows/tests.yml') }}
           path: |
@@ -34,16 +35,17 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - *inputs
       - *compiler
+      - run: MACBRIDGE_BUILD="$RUNNER_TEMP/build" scripts/check-release.sh
       - run: MACBRIDGE_BUILD="$RUNNER_TEMP/build" scripts/build.sh
   address:
     name: Address
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - run: npm install --prefix "$RUNNER_TEMP/tools" --no-audit --no-fund "wrangler@$WRANGLER_VERSION"
       - run: WRANGLER="$RUNNER_TEMP/tools/node_modules/.bin/wrangler" node --test relay/test.mjs
   # Keep the existing check name. Neither half of the Mac job can pass for both.
@@ -51,7 +53,7 @@ jobs:
     name: App on macos-26
     needs: [swift, release, address]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - run: test "${{ needs.swift.result }}" = success && test "${{ needs.release.result }}" = success && test "${{ needs.address.result }}" = success

@@ -4,9 +4,9 @@
 # It opens Cloudflare in your browser to sign in, adds one small program and one address, and signs out again.
 set -euo pipefail
 here="${0:A:h:h}"; [[ -f "$here/.local.env" ]] && source "$here/.local.env"; address="${1:?Which address? For example: scripts/address.sh macbridge.example.com}"
-wrangler() { if [[ -x "${WRANGLER:-}" ]]; then "$WRANGLER" "$@"; else npx --yes wrangler@4 "$@"; fi }
+wrangler() { if [[ -x "${WRANGLER:-}" ]]; then "$WRANGLER" "$@"; else npx --yes wrangler@4.177.0 "$@"; fi }
 key="$(/Applications/MacBridge.app/Contents/MacOS/MacBridge key)"
-[[ "$key" =~ '^[A-Za-z0-9+/=]{88}$' ]] || { print "This Mac's key isn't ready: $key"; exit 1 }
+[[ "$key" =~ '^[A-Za-z0-9+/=]{88}$' ]] || { print "This Mac's key isn't ready."; exit 1 }
 export WRANGLER_SEND_METRICS=false; cd "$here/relay"
 print "\nYour browser opens now. Check that it's the right Cloudflare account, then press Allow.\n"
 trap 'wrangler logout > /dev/null 2>&1 || print "\nCould not sign out of Cloudflare. Run this again, or remove Wrangler in Cloudflare, My Profile, Access."' EXIT
