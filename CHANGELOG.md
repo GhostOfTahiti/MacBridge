@@ -1,7 +1,7 @@
 # Changelog
 
 ## 1.2.0 · Unreleased
-- Keep typing when a request appears. Click the moon when you're ready to use Touch ID. Retries stay on the same MacBridge card.
+- Keep typing when a request appears and approve directly with Touch ID. Retries stay on the same MacBridge card.
 - Guide agents to their work folders. Review related new files together or give one connection an hour in one folder. Changes to another agent no longer interrupt that decision.
 - Choose **MacBridge → Permissions** to protect a file, reserve a folder, review a moved folder or set website rules per agent.
 - Keep app windows behind your work. If a step needs the keyboard, a small notice asks you to click the app.

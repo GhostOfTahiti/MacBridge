@@ -137,7 +137,7 @@ sequenceDiagram
     end
 ```
 
-When a request appears while you're typing, your keyboard stays with the app you're using. Review the request, click the moon when you're ready, then touch the sensor. Choose **Don't allow** to say no.
+When a request appears while you're typing, your keyboard stays with the app you're using. Touch the sensor when you're ready, or choose **Don't allow** to say no.
 
 At your Mac, no answer within five minutes counts as a no. When you're away, the request waits until you're back. Nothing risky runs without you.
 

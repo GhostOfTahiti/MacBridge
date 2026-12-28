@@ -24,7 +24,8 @@ enum Page { case gate, team, history, setup }
     var popupOpen = false
     var active = true { didSet { if !active { stopListening() } } }
     /// True while a finger is asked for something the owner does by hand. Requests don't listen meanwhile: macOS reads for one card at a time.
-    @ObservationIgnored private var asking = false
+    @ObservationIgnored private(set) var asking = false
+    @ObservationIgnored private var shownAsk: (id: String, at: ContinuousClock.Instant)?
     var ready: Bool { sensor != nil && active }
     @ObservationIgnored var listens = true
     @ObservationIgnored let stage = Stage(frame: .zero)
@@ -34,9 +35,16 @@ enum Page { case gate, team, history, setup }
     static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
     init(_ gate: Gate, demo: Bool = false) { self.gate = gate; isDemo = demo }
 
+    func noteShown(_ a: Ask) {
+        if shownAsk?.id != a.id { shownAsk = (a.id, ContinuousClock.now) }
+    }
+
     /// Only the selected request in the key window may listen.
     func listen(_ a: Ask) async {
-        try? await Task.sleep(for: .seconds(0.7))       // a finger that was already on the sensor doesn't count
+        let first = shownAsk?.id == a.id ? shownAsk!.at : ContinuousClock.now
+        shownAsk = (a.id, first)
+        let elapsed = first.duration(to: ContinuousClock.now)
+        if elapsed < .seconds(0.7) { try? await Task.sleep(for: .seconds(0.7) - elapsed) }       // a finger that was already on the sensor doesn't count
         guard listens, active, !asking, sensor == nil, a.answer == nil, !Task.isCancelled else { return }
         let c = LAContext()
         sensor = c; listeningTo = a; missed = false
@@ -357,12 +365,13 @@ struct Sensor: View {
 /// The same card for what the owner does by hand, such as opening the gate.
 struct TouchPanel: View {
     @Environment(Desk.self) private var desk
+    var focus: () -> Void = {}
     static let size = TouchCard.size
     var body: some View {
         let own = desk.own
         TouchCard(what: own?.what ?? "", sensor: desk.isDemo ? nil : own?.sensor,
                   done: own?.done == true, missed: own?.missed == true,
-                  press: { desk.pressOwn() }, cancel: { desk.cancelOwn() })
+                  press: { focus(); desk.pressOwn() }, cancel: { desk.cancelOwn() })
     }
 }
 

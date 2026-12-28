@@ -40,6 +40,7 @@ enum SigningStep: String {
     }
     private let state = State()
     private var panel: Panel!
+    private var request: SigningRequest!
     private var attempt: Task<Void, Never>?
 
     static func main() {
@@ -55,6 +56,7 @@ enum SigningStep: String {
               Bundle.main.bundleIdentifier == "com.inakhiya.macbridge.signing",
               Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String == "MacBridge",
               let icon = NSImage(contentsOf: Look.file("AppIcon.icns")), icon.isValid else { exit(1) }
+        self.request = request
         Look.loadFonts()
         NSApp.applicationIconImage = icon
         let prompt = Prompt(what: request.reason, state: state, press: { [weak self] in self?.read(request) },
@@ -62,14 +64,21 @@ enum SigningStep: String {
         panel = Panel(prompt, size: TouchCard.size, corner: 22)
         panel.delegate = self
         panel.center()
-        // Show “Press the moon” until the owner clicks. Leave their keyboard alone.
         panel.orderFrontRegardless()
+        panel.makeKey()
+        panel.makeFirstResponder(nil)
+        if panel.isKeyWindow { read(request) }
+        Task { @MainActor [weak self] in
+            guard let self, self.panel.isVisible, self.state.sensor == nil, !self.state.done else { return }
+            if !self.panel.isKeyWindow { self.panel.makeKey(); self.panel.makeFirstResponder(nil) }
+            if self.panel.isKeyWindow { self.read(request) }
+        }
     }
 
     private func read(_ request: SigningRequest) {
-        guard state.sensor == nil, panel.isVisible else { return }
+        guard state.sensor == nil, !state.done, panel.isVisible else { return }
         if !panel.isKeyWindow { panel.makeKey() }
-        guard panel.isKeyWindow else { return }
+        guard state.sensor == nil, !state.done, panel.isKeyWindow else { return }
         let context = LAContext()
         state.sensor = context
         attempt = Task {
@@ -97,6 +106,9 @@ enum SigningStep: String {
         state.sensor = nil; state.done = false
         attempt?.cancel(); attempt = nil
         old?.invalidate()
+    }
+    func windowDidBecomeKey(_ notification: Notification) {
+        if state.sensor == nil, !state.done, let request { read(request) }
     }
     func windowDidResignKey(_ notification: Notification) { reset() }
     func windowWillClose(_ notification: Notification) { stop() }

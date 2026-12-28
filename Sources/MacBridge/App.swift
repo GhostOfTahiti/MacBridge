@@ -1,5 +1,6 @@
 import AppKit
 import Bridge
+import Carbon
 @preconcurrency import ScreenCaptureKit
 import SwiftUI
 
@@ -102,10 +103,10 @@ import SwiftUI
     private func finger(_ why: String) async -> Bool {
         if demo != nil, demo != "touch" { try? await Task.sleep(for: .seconds(1.1)); return true }
         guard card == nil, !Task.isCancelled else { return false }
-        closeMenu(); let p = Panel(TouchPanel().environment(desk), size: TouchPanel.size, corner: 22), was = NSApp.keyWindow, s = TouchPanel.size
+        closeMenu(); let p = Panel(TouchPanel { [weak self] in self?.card?.makeKey() }.environment(desk), size: TouchPanel.size, corner: 22), was = NSApp.keyWindow, s = TouchPanel.size
         let over = [popup, window].compactMap { $0 }.first { $0.isVisible && !$0.isMiniaturized }?.frame ?? NSScreen.main?.visibleFrame ?? .zero
         p.setFrameOrigin(NSPoint(x: over.midX - s.width / 2, y: over.midY - s.height / 2)); p.onKey = { [weak self] in self?.desk.ownActive = $0 }; card = p
-        if picture != nil { p.orderBack(nil) } else { p.makeKeyAndOrderFront(nil); p.makeFirstResponder(nil) }
+        if picture != nil { p.orderBack(nil) } else { p.orderFrontRegardless(); p.makeKey(); p.makeFirstResponder(nil) }
         desk.ownActive = p.isKeyWindow
         let ok = await desk.finger(why)
         let restore = p.isKeyWindow && was?.isVisible == true
@@ -206,7 +207,7 @@ import SwiftUI
         if card != nil { return }
         if let window, window.isKeyWindow { desk.page = .gate; return }
         guard popup == nil else { return }
-        popupAsk = a; desk.popupOpen = true; desk.stopListening()
+        popupAsk = a; desk.popupOpen = true; desk.stopListening(); desk.noteShown(a)
         let request = AskPanel(ask: a) { [weak self] in
             if self?.popupAsk === a { self?.popup?.makeKey() }
         }
@@ -214,12 +215,18 @@ import SwiftUI
         p.allowsToolTipsWhenApplicationIsInactive = true      // rest the pointer on the text to read all of it
         if let s = NSScreen.main?.visibleFrame { p.setFrameOrigin(NSPoint(x: s.midX - AskPanel.size(a).width / 2, y: s.maxY - AskPanel.size(a).height - 80)) }
         p.onKey = { [weak self] in self?.desk.active = $0 }
-        p.orderFrontRegardless(); popup = p; desk.active = demo != nil || p.isKeyWindow
+        p.passesKeysOn = true; p.orderFrontRegardless(); popup = p; desk.active = demo != nil || p.isKeyWindow
         syncDetails()
-        // Keep the request visible. Only a click gives it the keyboard.
+        // macOS only reads a finger for the window that has the keyboard. So the pop-up takes it at a quiet moment,
+        // hands every key on to the app the owner is in, and gives it back for passwords and dictation.
         Task { [weak self, weak p] in
             while let self, let p, self.popup === p, a.answer == nil {
                 if !p.isVisible || !p.occlusionState.contains(.visible) { p.orderFrontRegardless() }      // a request always stays in front
+                if self.demo == nil {
+                    let busy = Focus.ownerIsBusy
+                    if p.isKeyWindow { if IsSecureEventInputEnabled() || busy && !Focus.ownerActed(within: 0.8) { p.giveKeysBack() } }
+                    else if !busy, !self.desk.asking, AXIsProcessTrusted() || !Focus.ownerActed(within: 3) { p.makeKey(); p.makeFirstResponder(nil) }
+                }
                 try? await Task.sleep(for: .milliseconds(250))
             }
         }

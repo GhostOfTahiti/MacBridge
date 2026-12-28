@@ -1,3 +1,5 @@
+import AppKit
+import ApplicationServices
 @preconcurrency import LocalAuthentication
 import LocalAuthenticationEmbeddedUI
 import SwiftUI
@@ -15,6 +17,16 @@ final class Panel: NSPanel {
     }
     override var canBecomeKey: Bool { true }
     var onKey: (Bool) -> Void = { _ in }
+    /// Keys typed while this is up belong to the app underneath. They go straight there and are never kept.
+    var passesKeysOn = false
+    override func sendEvent(_ e: NSEvent) {
+        if passesKeysOn, [.keyDown, .keyUp, .flagsChanged].contains(e.type) {
+            if let app = NSWorkspace.shared.frontmostApplication, app != .current, AXIsProcessTrusted() { e.cgEvent?.copy()?.postToPid(app.processIdentifier) } else { giveKeysBack() }
+            return
+        }
+        super.sendEvent(e)
+    }
+    func giveKeysBack() { orderOut(nil); orderFrontRegardless() }
     override func becomeKey() { super.becomeKey(); onKey(true) }
     override func resignKey() { super.resignKey(); onKey(false) }
 }
