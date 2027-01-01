@@ -103,6 +103,7 @@ struct Coin: View {
             else { Text(agent.name.prefix(1).uppercased()).type(size * 0.42, .medium, Color(hex: agent.color)) }
         }
         .frame(width: size, height: size)
+        .fixedSize()
         .overlay { Circle().strokeBorder(Color(hex: agent.color), lineWidth: ring).padding(-gap - ring) }
         .accessibilityHidden(true)
     }

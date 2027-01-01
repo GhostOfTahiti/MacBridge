@@ -228,9 +228,16 @@ private final class Fit: NSView {
     required init?(coder: NSCoder) { nil }
     override func layout() {
         super.layout()
-        let fits = min(bounds.width / 1180, bounds.height / 760), s = fits < 1.15 ? 1 : fits, size = NSSize(width: 1180 * s, height: 760 * s)
-        inside.frame = NSRect(x: (bounds.width - size.width) / 2, y: 0, width: size.width, height: size.height)
-        inside.setBoundsSize(NSSize(width: 1180, height: 760))
+        let fits = min(bounds.width / 1180, bounds.height / 760)
+        // Narrower than the design: use the real window, so team cards can wrap instead of being cut off.
+        if fits < 1 {
+            inside.frame = bounds
+            inside.setBoundsSize(bounds.size)
+        } else {
+            let s = fits < 1.15 ? 1 : fits, size = NSSize(width: 1180 * s, height: 760 * s)
+            inside.frame = NSRect(x: (bounds.width - size.width) / 2, y: 0, width: size.width, height: size.height)
+            inside.setBoundsSize(NSSize(width: 1180, height: 760))
+        }
     }
 }
 

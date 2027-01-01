@@ -144,7 +144,7 @@ struct TeamPage: View {
                 Spacer()
                 if !gate.team.isEmpty { Button("Add photos", action: addPhotos).buttonStyle(Quiet(height: 40, wide: false, fill: .clear)) }
                 Button("Add an agent") { desk.card = Agent(name: "", role: "", group: gate.groups.last ?? "Agents", color: Gate.colors.first { c in !gate.team.contains { $0.color == c } } ?? Gate.colors[0]) }.buttonStyle(Quiet.small)
-            }.frame(width: 1100)
+            }.frame(maxWidth: .infinity)
             if gate.team.isEmpty { Text("Nobody yet. Add an agent, then connect its app. You'll say yes once with Touch ID, and that's it.").type(16, .regular, Look.soft).padding(.top, 14) }
             if let d = gate.twins { same(d) }
             ScrollView {
@@ -154,19 +154,19 @@ struct TeamPage: View {
                             Text(g.name).type(17, .medium, Look.soft).lineLimit(2).frame(width: 150, alignment: .leading).padding(.vertical, 12).contentShape(.rect).pointerStyle(.grabIdle).help("Drag to move this group").padding(.top, 42)
                                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("team")) } action: { labels[g.name] = $0 }
                                 .accessibilityAction(named: "Move up") { step(g.name, -1) }.accessibilityAction(named: "Move down") { step(g.name, 1) }
-                            LazyVGrid(columns: Array(repeating: GridItem(.fixed(176), spacing: 12, alignment: .top), count: 5), alignment: .leading, spacing: 20) {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 176, maximum: 176), spacing: 12, alignment: .top)], alignment: .leading, spacing: 20) {
                                 ForEach(g.people) { a in person(a).opacity(move?.person == a.id ? 0.18 : 1).onGeometryChange(for: CGRect.self) { $0.frame(in: .named("team")) } action: { tiles[a.id] = $0 } }
-                            }.frame(minHeight: 176, alignment: .top)
+                            }.frame(maxWidth: .infinity, minHeight: 176, alignment: .top)
                         }.opacity(move?.group == g.name ? 0.3 : 1)
                     }
                 }
-                .padding(.top, 14).padding(.bottom, 24).frame(width: 1100, alignment: .topLeading).contentShape(.rect)
+                .padding(.top, 14).padding(.bottom, 24).frame(maxWidth: .infinity, alignment: .topLeading).contentShape(.rect)
                 .overlay(alignment: .topLeading) { flying }
                 .coordinateSpace(.named("team")).simultaneousGesture(DragGesture(minimumDistance: 7, coordinateSpace: .named("team")).updating($holding) { _, h, _ in h = true }.onChanged(drag).onEnded { _ in drop() })
                 .animation(Look.settle, value: aim)
             }.scrollIndicators(.never).scrollDisabled(move != nil).onChange(of: holding) { _, on in if !on { move = nil; aim = nil } }
         }
-        .padding(.leading, 40).padding(.top, 68).frame(width: 1180, height: 760, alignment: .topLeading)
+        .padding(.leading, 40).padding(.trailing, 40).padding(.top, 68).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .sheet(item: Bindable(desk).card) { AgentCard(agent: $0, id: $0.id, isNew: $0.name.isEmpty) }
     }
 
@@ -224,7 +224,7 @@ struct TeamPage: View {
             Spacer()
             Button("Keep both") { gate.keepApart(d) }.buttonStyle(Quiet(height: 40, wide: false, fill: .clear))
             Button("Merge into \(d.into.name)") { Task { await desk.loosen("merge \(d.from.name) into \(d.into.name)") { gate.merge(d.from.id, into: d.into.id); said = "\(d.from.name) is \(d.into.name) now." } } }.buttonStyle(Quiet(height: 40, wide: false, fill: Look.lilac.opacity(0.16)))
-        }.padding(.horizontal, 18).frame(width: 1100, height: 72).background(Look.panel, in: .rect(cornerRadius: 18)).padding(.top, 14)
+        }.padding(.horizontal, 18).frame(maxWidth: .infinity).frame(height: 72).background(Look.panel, in: .rect(cornerRadius: 18)).padding(.top, 14)
     }
 
     /// A folder or a few pictures at once. The file names say who's who.
@@ -249,14 +249,14 @@ struct TeamPage: View {
     }
     private func face(_ a: Agent) -> some View {
         VStack(spacing: 0) {
-            Coin(agent: a, size: 108, gap: 5, ring: 4).padding(9)
+            Coin(agent: a, size: 108, gap: 5, ring: 4).fixedSize().padding(9)
             Text(a.name).type(17, .medium).multilineTextAlignment(.center).padding(.top, 5)
             Text(a.role).small().multilineTextAlignment(.center).lineLimit(2).frame(minHeight: 36, alignment: .top)
             if let left = gate.trumpLeft(a.id) { Text("Trump card, \(Int(left / 60) + 1) min").small(Look.amber) }
             else if a.isDeveloper { Text("Developer").small(Look.moon) }
             if a.resting { Text("Paused").small(Look.amber) } else if !a.makers.isEmpty { Text("Has a way in").small(Look.lilac) }
             else { Text(" ").small() }
-        }.frame(width: 176).padding(.top, 6).padding(.bottom, 10)
+        }.frame(width: 176).fixedSize(horizontal: true, vertical: false).padding(.top, 6).padding(.bottom, 10)
     }
 }
 

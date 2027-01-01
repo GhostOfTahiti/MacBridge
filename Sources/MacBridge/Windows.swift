@@ -124,7 +124,7 @@ struct Window: View {
                 Button(gate.shut ? "Open the gate" : "Shut the gate") { Task { await desk.setShut(!gate.shut) } }.buttonStyle(Quiet(height: 36, wide: false))
             }.padding(.horizontal, 20).frame(height: 56)
         }
-        .frame(width: 1180, height: 760).preferredColorScheme(.dark).tint(Look.lilac)
+        .frame(maxWidth: .infinity, maxHeight: .infinity).preferredColorScheme(.dark).tint(Look.lilac)
     }
     private func item(_ name: String, _ p: Page) -> some View {
         Button(name) { desk.page = p }.buttonStyle(Quiet(height: 36, wide: false, fill: .clear, color: Color(hex: "#D8D0EA")))
