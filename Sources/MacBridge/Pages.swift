@@ -291,7 +291,7 @@ struct AgentCard: View {
                 }.padding(.top, -58)
                 VStack(alignment: .leading, spacing: 11) {
                     labelled("Name", "Ada", $agent.name); HStack(spacing: 12) { labelled("Platform", "Claude", $agent.role); labelled("Group", "Developers", $agent.group) }
-                    if taken { Text("There's already a \(agent.trimmed.name). Each agent needs its own name.").small(Look.amber) }
+                    if taken { Text("There's already an agent named \(agent.trimmed.name). Each agent needs its own name.").small(Look.amber) }
                 }
             }.padding(.top, 94)
             HStack(spacing: 10) {

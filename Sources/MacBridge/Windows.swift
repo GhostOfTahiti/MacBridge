@@ -222,7 +222,7 @@ struct Controls: View {
                 }.buttonStyle(Link())
                 Button(sure ? "Yes, remove \(agent.name)" : "Remove from this Mac") { if sure { gate.remove(agent); desk.picked = nil } else { sure = true } }.buttonStyle(Link(color: sure ? Look.amber : Look.soft))
             }
-        }
+        }.onChange(of: agent.id) { _, _ in sure = false }
     }
 }
 
