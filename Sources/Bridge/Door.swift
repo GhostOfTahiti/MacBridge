@@ -76,7 +76,7 @@ private final class Visit: @unchecked Sendable {
         defer { lock.withLock { gone = true; close(socket) } }      // an answer that comes later must not land in somebody else's connection
         Connect.lines(from: socket, most: 64_000_000) { line in
             guard let m = JSON.parse(line) else { return }
-            if let hello = m["hello"].string { name = Plain.clean(hello, 24) } else { Task { await self.answer(m) } }
+            if let hello = m["hello"].string { name = Plain.called(hello) } else { Task { await self.answer(m) } }
         }
     }
     private func send(_ j: JSON) { let d = j.line + [10]; lock.withLock { if !gone { _ = Connect.write(d, to: socket) } } }

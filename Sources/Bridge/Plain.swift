@@ -41,8 +41,12 @@ enum Plain {
     }
     /// Text from an agent, made safe to show in a request or to use as a name: one line, nothing hidden, not too long.
     static func clean(_ s: String, _ limit: Int = 160) -> String {
-        let one = String(String.UnicodeScalarView(s.unicodeScalars.compactMap { $0.properties.isWhitespace && $0 != "\r" ? " " : isOdd($0) ? nil : $0 })).trimmingCharacters(in: .whitespaces)
+        let one = called(s)
         return one.count > limit ? one.prefix(limit - 1) + "…" : one
+    }
+    /// The name an agent comes in as. Hidden characters go, the rest stays whole so it still matches its card.
+    static func called(_ s: String) -> String {
+        String(String.UnicodeScalarView(s.unicodeScalars.compactMap { $0.properties.isWhitespace && $0 != "\r" ? " " : isOdd($0) ? nil : $0 })).trimmingCharacters(in: .whitespaces)
     }
 }
 
