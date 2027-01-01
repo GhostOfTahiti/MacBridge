@@ -387,7 +387,7 @@ struct MenuPanel: View {
     var body: some View {
         let ask = gate.asks.first
         let asking = gate.asks.compactMap { a in gate.agent(a.agent) }
-        let busy = gate.working.filter { $0.value.last > .now.addingTimeInterval(-900) }.compactMap { n, w in gate.agent(n).map { ($0, w) } }.filter { b in !asking.contains { $0.id == b.0.id } }.sorted { $0.1.last > $1.1.last }
+        let busy = gate.working.filter { $0.value.last > .now.addingTimeInterval(-900) }.compactMap { n, w in gate.agent(n).map { ($0, w) } }.filter { b in !b.0.resting && !asking.contains { $0.id == b.0.id } }.sorted { $0.1.last > $1.1.last }
         let rows = asking.map { ($0, "Needs your OK", true) } + busy.map { ($0.0, gate.shut ? "Waiting for the gate" : $0.1.doing, false) }
         VStack(alignment: .leading, spacing: 0) {
             Moonrise(shut: gate.shut, bar: gate.shut || ask != nil).frame(width: 360, height: 232)
