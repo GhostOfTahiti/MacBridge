@@ -10,6 +10,16 @@ public struct Link: Codable, Sendable, Equatable, Identifiable {
 
 /// The way in for agents that don't live on this Mac. MacBridge calls out to the owner's own web address and waits on the line,
 /// so nothing here listens to the internet. The address (`relay/worker.js`) only passes messages on: every call goes through the gate.
+extension Outside {
+    /// The host Setup should keep: no scheme, no path, no spaces.
+    public static func host(_ typed: String) -> String {
+        var a = typed.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        for p in ["https://", "http://", "wss://", "ws://"] where a.hasPrefix(p) { a = String(a.dropFirst(p.count)) }
+        if let i = a.firstIndex(of: "/") { a = String(a[..<i]) }
+        return a.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+    }
+}
+
 public actor Outside {
     private let door: Door, gate: Gate, session: URLSession
     private var line: URLSessionWebSocketTask?, nap: Task<Void, Never>?, heard = Date.now, wait = 1.0
@@ -72,7 +82,7 @@ public actor Outside {
     }
     private func result(_ j: JSON) async -> JSON {
         guard let link = await gate.links.first(where: { $0.id == j["link"].string }) else { return Door.result([.text("The owner removed this connection.")], true) }
-        let name = Plain.clean(j["args"]["agent"].string ?? "", 24)
+        let name = Plain.called(j["args"]["agent"].string ?? "")
         guard !name.isEmpty else { return Door.result([.text("Say who you are: put your own name in `agent`.")], true) }
         let (content, failed) = await door.serve(j["tool"].string ?? "", j["args"], as: name, from: link.maker), r = Door.result(content, failed)
         return r.line.count > 24 << 20 ? Door.result([.text("That's too big to send. Ask for a part of it.")], true) : r
