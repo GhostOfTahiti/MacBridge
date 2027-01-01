@@ -538,6 +538,23 @@ struct OneApp: Hands {
         let w = try await World(); try Door(gate: w.gate, tools: w.box, version: "1").open()
         #expect(await App.call(try App(w.root + "/support", as: ""))("team", [:]).1)
     }
+    /// A card can have a name longer than 24 letters. The helper must still find that card.
+    @Test @MainActor func aLongNameStillFindsItsCard() async throws {
+        let w = try World(), name = "Saltline Direction Review"
+        var a = Agent(name: name, role: "Tester", group: "Agents", color: "#fff"); a.makers = [w.maker]; w.gate.update(a)
+        try Door(gate: w.gate, tools: w.box, version: "1").open()
+        let app = try App(w.root + "/support", as: name)
+        _ = await app.ask("initialize")
+        let done = Box<(String, Bool)>()
+        Task { done.value = await app.finish("team", [:]) }
+        await until { done.value != nil || !w.gate.asks.isEmpty }
+        #expect(w.gate.asks.first?.agent == name)
+        if let ask = w.gate.asks.first { w.gate.answer(ask, .yes) }
+        await until { done.value != nil }
+        let (said, bad) = done.value ?? ("", true)
+        #expect(!bad); #expect(said.contains("Working now")); #expect(w.gate.asks.isEmpty)
+        #expect(w.gate.agent(name)?.name == name); #expect(w.gate.team.filter { $0.name.contains("Saltline") }.count == 1)
+    }
 }
 
 /// The whole way in from the internet: the real address program, running on this Mac, with a pretend ChatGPT in front of it.
@@ -777,6 +794,44 @@ struct OneApp: Hands {
         #expect(try await w.call("workshop", ["what": "history"]).contains("Ann checked how MacBridge is doing"))
         await #expect(throws: Refusal.self) { try await w.call("workshop", ["what": "history", "day": "../../support/gate"]) }
         #expect(try await w.call("workshop", ["what": "crashes"]) == "No crash reports.")
+    }
+    /// Status is for people. The same app connecting again must not fill the page with copies of its name.
+    @Test func statusNamesEachWayInOnce() async throws {
+        try await letIn()
+        w.gate.change(ann) { a in
+            a.makers += [
+                Maker(name: "chatgpt.com", app: "ChatGPT", mark: "web:1", signed: true),
+                Maker(name: "chatgpt.com", app: "ChatGPT", mark: "web:2", signed: true),
+                Maker(name: "OpenAI", app: "ChatGPT", mark: "oa", signed: true),
+            ]
+        }
+        w.gate.expect(10)
+        async let first = w.answer(.yes); _ = await w.gate.join("ChatGPT", "chatgpt.com", number: "12"); _ = await first
+        w.gate.expect(10)
+        async let second = w.answer(.yes); _ = await w.gate.join("ChatGPT", "chatgpt.com", number: "34"); _ = await second
+        let s = try await w.call("workshop", ["what": "status"])
+        #expect(!s.contains("ChatGPT, ChatGPT"), "\(s)")
+        #expect(!s.contains("ChatGPT, over the internet and ChatGPT, over the internet"), "\(s)")
+        #expect(s.contains("ChatGPT"), "\(s)")
+    }
+    @Test func aLongNameIsWholeInStatus() async throws {
+        try await letIn()
+        let name = "Saltline Direction Review"
+        var a = Agent(name: name, role: "Review", group: "Team", color: "#fff"); a.makers = [Maker(name: "chatgpt.com", app: "ChatGPT", mark: "web:9", signed: true)]
+        w.gate.update(a)
+        let s = w.gate.status()
+        #expect(s.contains(name), "\(s)"); #expect(!s.contains("Saltline Direction Revi…"), "\(s)")
+    }
+    @Test func aNameKeepsEveryLetter() {
+        #expect(Plain.called("Saltline Direction Review") == "Saltline Direction Review")
+        #expect(Plain.called("  Ada\u{200B}  ") == "Ada")
+        #expect(Plain.clean("Saltline Direction Review", 24) == "Saltline Direction Revi…")
+    }
+    @Test func aPastedAddressKeepsOnlyTheHost() {
+        #expect(Outside.host("https://macbridge.example.com/mcp") == "macbridge.example.com")
+        #expect(Outside.host("http://MacBridge.Example.com/") == "macbridge.example.com")
+        #expect(Outside.host("  macbridge.example.com  ") == "macbridge.example.com")
+        #expect(Outside.host("wss://localhost:8798/mac") == "localhost:8798")
     }
     private var maker: Maker { w.maker }
     @Test func foldersAreOnlyEverAdded() async throws {
