@@ -1112,6 +1112,16 @@ extension Gate { nonisolated var settingsNow: Settings { Settings(owner: "Sam", 
         #expect(g.owner(of: "otto-advisor-gold-hq.png")?.role == "Chief Advisor"); #expect(g.owner(of: "otto-developer-orange-hq.webp")?.role == "Claude Code")
         #expect(g.owner(of: "Mary_Ann 2.jpg")?.name == "Mary Ann"); #expect(g.owner(of: "ottoman.png") == nil); #expect(g.owner(of: "contact-sheet-final.jpg") == nil)
     }
+    @Test func systemAppsStayInTrustedFolders() {
+        let safari = URL(fileURLWithPath: "/Applications/Safari.app").resolvingSymlinksInPath().path
+        #expect(safari.hasPrefix("/System/Cryptexes/App/System/Applications/") || safari.hasPrefix("/System/Volumes/Preboot/Cryptexes/App/System/Applications/"))
+        #expect(Home.trustedApp(safari))
+        #expect(Home.trustedApp("/Applications/Safari.app"))
+        for path in ["/System/Applications/Calculator.app", "/System/Applications/Notes.app", "/System/Applications/Preview.app", "/System/Applications/QuickTime Player.app"] {
+            #expect(FileManager.default.fileExists(atPath: path))
+            #expect(Home.trustedApp(path))
+        }
+    }
     @Test @MainActor func aDownloadMovesToItsPlace() throws {
         #expect(Home.isRight("/Applications/MacBridge.app")); #expect(Home.isRight("/Users/sam/Applications/MacBridge.app", home: "/Users/sam")); #expect(Home.isRight("/work/.build/debug"))
         #expect(!Home.isRight("/Users/sam/Downloads/MacBridge.app")); #expect(!Home.isRight("/private/var/folders/x/AppTranslocation/y/d/MacBridge.app"))

@@ -7,6 +7,17 @@ public enum Home {
     public static func isRight(_ app: String, home: String = NSHomeDirectory()) -> Bool {
         !app.hasSuffix(".app") || ["/Applications/", home + "/Applications/"].contains { app.hasPrefix($0) }
     }
+    /// An app agents may open. The real place counts, so Safari's own folder is allowed and a link out of these folders is not.
+    public static func trustedApp(_ path: String, home: String = NSHomeDirectory()) -> Bool { trustedApp(path, home: home, seen: []) }
+    private static func trustedApp(_ path: String, home: String, seen: Set<String>) -> Bool {
+        let std = URL(fileURLWithPath: path).standardizedFileURL.path
+        guard seen.count < 8, !seen.contains(std) else { return false }
+        if let dest = try? FileManager.default.destinationOfSymbolicLink(atPath: std) {
+            return trustedApp(dest.hasPrefix("/") ? dest : (std as NSString).deletingLastPathComponent + "/" + dest, home: home, seen: seen.union([std]))
+        }
+        let real = URL(fileURLWithPath: std).resolvingSymlinksInPath().standardizedFileURL.path
+        return ["/Applications", "/System/Applications", home + "/Applications", "/System/Library/CoreServices", "/System/Cryptexes/App/System/Applications", "/System/Volumes/Preboot/Cryptexes/App/System/Applications"].contains { real.hasPrefix($0 + "/") }
+    }
     public static func version(_ app: String) -> String? { (NSDictionary(contentsOfFile: app + "/Contents/Info.plist"))?["CFBundleShortVersionString"] as? String }     // read fresh every time
 
     /// What to do with a copy that was opened from somewhere else. The same or a newer version is never replaced.

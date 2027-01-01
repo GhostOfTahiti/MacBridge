@@ -11,7 +11,7 @@ actor MacHands: Hands {
     private static let folders = ["/Applications", "/System/Applications", "/System/Applications/Utilities", NSHomeDirectory() + "/Applications", "/System/Library/CoreServices"]
     /// Where an app lives. One in an Applications folder goes first: an agent could make another that says it's the same.
     private static func place(_ id: String) -> (url: URL, installed: Bool)? {
-        let all = NSWorkspace.shared.urlsForApplications(withBundleIdentifier: id); if let u = all.first(where: { u in folders.contains { u.path.hasPrefix($0 + "/") } }) { return (u, true) }
+        let all = NSWorkspace.shared.urlsForApplications(withBundleIdentifier: id); if let u = all.first(where: { Home.trustedApp($0.path) }) { return (u, true) }
         return all.first.map { ($0, false) }
     }
     /// By its name, by its id, or by a part of its name when only one app fits: "Word" is Microsoft Word.
