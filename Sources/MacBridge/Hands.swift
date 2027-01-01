@@ -154,7 +154,7 @@ actor MacHands: Hands {
         let all = things[id] ?? [:]
         if let t = all[want] { return t }
         let same = all.values.filter { $0.label.caseInsensitiveCompare(want) == .orderedSame && $0.role != "AXStaticText" }
-        guard same.count == 1 else { throw Refusal(same.isEmpty ? "there's nothing called \"\(want)\"." : "\(same.count) things are called \"\(want)\", so use its number.") }
+        guard same.count == 1 else { throw Refusal(same.isEmpty ? "there's nothing called \"\(want)\". Look first, then use a name or number from that list." : "\(same.count) things are called \"\(want)\", so use its number.") }
         return same[0]
     }
     private func press(_ t: Thing, _ pid: pid_t) async throws {

@@ -13,6 +13,7 @@ struct HistoryPage: View {
     @State private var day = Calendar.current.startOfDay(for: .now)
     @State private var only: String?             // one agent
     @State private var found: [Deed] = []        // another day, or what a search found
+    @State private var searching = false
     @State private var choosing = false
     private var isToday: Bool { Calendar.current.isDateInToday(day) }
     private var looking: Bool { !desk.words.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -46,17 +47,18 @@ struct HistoryPage: View {
                         Button { only = only == n ? nil : n } label: { HStack(spacing: 10) { Coin(agent: person(n), size: 26, gap: 2, ring: 2).padding(4); Text(n).type(14, .medium, only == n ? Look.ink : Look.soft) }.padding(.trailing, 12).padding(.leading, 4).frame(height: 40) }.buttonStyle(Row(on: only == n, corner: 20))
                     } } }.scrollIndicators(.never).padding(.top, 8)
                 }
-                if list.isEmpty { Text(looking ? "Nothing like that." : isToday ? "Nothing yet. Everything your agents do shows up here." : "Nothing on that day.").aside().padding(.top, 14) }
+                if list.isEmpty, !searching { Text(looking ? "Nothing like that." : isToday ? "Nothing yet. Everything your agents do shows up here." : "Nothing on that day.").aside().padding(.top, 14) }
                 ScrollView { LazyVStack(spacing: 2) { ForEach(list) { row($0, on: $0.id == one?.id) } }.padding(.bottom, 24) }.padding(.horizontal, -14).padding(.top, 8).scrollIndicators(.never)
             }.frame(width: 620, alignment: .leading)
             if let one { detail(one, list) }
         }.padding(.leading, 40).padding(.top, 76).frame(width: 1180, height: 760, alignment: .topLeading)
             .task(id: "\(day) \(desk.words)") {
-                guard looking || !isToday else { found = []; return }
+                guard looking || !isToday else { found = []; searching = false; return }
+                searching = true
                 if looking { try? await Task.sleep(for: .milliseconds(250)); if Task.isCancelled { return } }
                 let g = gate, w = desk.words, d = day, search = looking
                 let r = await Task.detached { search ? g.search(w) : g.day(d) }.value
-                if !Task.isCancelled { found = r }
+                if !Task.isCancelled { found = r; searching = false }
             }
     }
     private func go(_ d: Date) { day = Calendar.current.startOfDay(for: d); desk.words = ""; only = nil; picked = nil }
@@ -248,11 +250,12 @@ struct TeamPage: View {
     private func face(_ a: Agent) -> some View {
         VStack(spacing: 0) {
             Coin(agent: a, size: 108, gap: 5, ring: 4).padding(9)
-            Text(a.name).type(17, .medium).padding(.top, 5)
-            Text(a.role).small().multilineTextAlignment(.center).lineLimit(2)
+            Text(a.name).type(17, .medium).multilineTextAlignment(.center).padding(.top, 5)
+            Text(a.role).small().multilineTextAlignment(.center).lineLimit(2).frame(minHeight: 36, alignment: .top)
             if let left = gate.trumpLeft(a.id) { Text("Trump card, \(Int(left / 60) + 1) min").small(Look.amber) }
             else if a.isDeveloper { Text("Developer").small(Look.moon) }
             if a.resting { Text("Paused").small(Look.amber) } else if !a.makers.isEmpty { Text("Has a way in").small(Look.lilac) }
+            else { Text(" ").small() }
         }.frame(width: 176).padding(.top, 6).padding(.bottom, 10)
     }
 }
@@ -462,8 +465,8 @@ struct SetupPage: View {
         } else {
             HStack {
                 TextField("Your address, such as macbridge.example.com", text: $typed).textFieldStyle(.plain).type(16)
-                Button("Use it") { let a = typed.lowercased().replacingOccurrences(of: "https://", with: "").trimmingCharacters(in: CharacterSet(charactersIn: "/ ")); Task { await desk.loosen("let agents knock at \(a)") { var s = gate.settings; s.address = a; gate.change(s) } } }
-                    .buttonStyle(Quiet.lit).disabled(!typed.contains(".")).opacity(typed.contains(".") ? 1 : 0.4)
+                Button("Use it") { let a = Outside.host(typed); Task { await desk.loosen("let agents knock at \(a)") { var s = gate.settings; s.address = a; gate.change(s) } } }
+                    .buttonStyle(Quiet.lit).disabled(!Outside.host(typed).contains(".")).opacity(Outside.host(typed).contains(".") ? 1 : 0.4)
             }.plate()
             Text("Only for agents like ChatGPT, Claude and Grok on the web. The README says how to make an address.").small().fixedSize(horizontal: false, vertical: true).padding(.leading, 20).padding(.top, 2)
         }
