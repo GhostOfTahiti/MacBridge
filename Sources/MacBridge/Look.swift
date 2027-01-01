@@ -111,9 +111,15 @@ struct Coin: View {
 /// Main: the one bright button. Quiet: everything else.
 struct Main: ButtonStyle {
     var height: CGFloat = 44
-    func makeBody(configuration c: Configuration) -> some View {
-        c.label.type(height > 48 ? 16 : 15, .bold, Look.onMoon).padding(.horizontal, 20).frame(height: height).frame(minWidth: 0, maxWidth: .infinity)
-            .background(Look.moon.opacity(c.isPressed ? 0.82 : 1), in: .rect(cornerRadius: height * 0.27)).contentShape(.rect).pressable()
+    func makeBody(configuration c: Configuration) -> some View { MainBody(height: height, pressed: c.isPressed, label: c.label) }
+}
+private struct MainBody<Label: View>: View {
+    let height: CGFloat, pressed: Bool, label: Label
+    @Environment(\.isEnabled) private var enabled
+    var body: some View {
+        label.type(height > 48 ? 16 : 15, .bold, Look.onMoon).padding(.horizontal, 20).frame(height: height).frame(minWidth: 0, maxWidth: .infinity)
+            .background(Look.moon.opacity(pressed ? 0.82 : 1), in: .rect(cornerRadius: height * 0.27)).contentShape(.rect).pressable()
+            .opacity(enabled ? 1 : 0.4)
     }
 }
 struct Quiet: ButtonStyle {
