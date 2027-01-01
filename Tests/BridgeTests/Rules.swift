@@ -26,6 +26,41 @@ func forAll(_ times: Int, line: Int = #line, isolation: isolated (any Actor)? = 
     }
 }
 
+// MARK: Apps
+
+@Suite struct AppPlaceRules {
+    /// An app is opened only when its real place is a trusted Applications folder. Made-up paths, parent-folder tricks and links that leave those folders stay shut.
+    @Test func onlyRealAppsInTrustedFoldersCanBeOpened() async throws {
+        let safari = URL(fileURLWithPath: "/Applications/Safari.app").resolvingSymlinksInPath().path
+        #expect(Home.trustedApp(safari))
+        for path in ["/System/Applications/Calculator.app", "/System/Applications/Notes.app", "/System/Applications/Preview.app", "/System/Applications/QuickTime Player.app", "/System/Library/CoreServices/Finder.app"] {
+            #expect(Home.trustedApp(path))
+        }
+        let root = NSTemporaryDirectory() + "mb-apps-\(UUID().uuidString)", home = root + "/home", outside = root + "/outside/Evil.app", link = home + "/Applications/Planted.app"
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        try FileManager.default.createDirectory(atPath: home + "/Applications", withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(atPath: outside, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: outside)
+        #expect(!Home.trustedApp(link, home: home))
+        #expect(!Home.trustedApp(outside, home: home))
+        try await forAll(40) { d, size in
+            let name = String((0..<(1 + d.upTo(8 + size))).map { _ in d.of(Array("abcXYZ019")) }) + ".app"
+            let folder = d.of(["/tmp", "/private/tmp", NSHomeDirectory() + "/Downloads", root + "/random", "/Users/Shared", "/ApplicationsExtra", "/System/ApplicationsExtra", home + "/Applications/../outside"])
+            let path = folder + "/" + name
+            if d.chance(3) {
+                let hop = home + "/Applications/" + name
+                try? FileManager.default.removeItem(atPath: hop)
+                try FileManager.default.createSymbolicLink(atPath: hop, withDestinationPath: path)
+                return Home.trustedApp(hop, home: home) ? "a link in Applications to \(path) was opened" : nil
+            }
+            return Home.trustedApp(path, home: home) ? "\(path) was opened" : nil
+        }
+        for path in ["/Applications/../tmp/Evil.app", "/System/Applications/../../tmp/Evil.app", "/ApplicationsEvil/Safari.app", "/System/Cryptexes/App/System/ApplicationsEvil/Safari.app", "/tmp/Safari.app", NSHomeDirectory() + "/Downloads/Safari.app"] {
+            #expect(!Home.trustedApp(path))
+        }
+    }
+}
+
 // MARK: Places
 
 @Suite struct PlaceRules {

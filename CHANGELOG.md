@@ -9,6 +9,7 @@
 - History search waits for the results before it says nothing matched.
 - The Add button looks dimmed when the name is empty or already taken.
 - When a button cannot be found, the message says to look first.
+- Safari can be opened again. Apps that live in the system Applications folders are allowed. An app kept somewhere else stays shut.
 
 ## [1.1.5](https://github.com/GhostOfTahiti/MacBridge/releases/tag/v1.1.5), 28-12-2026
 - Copied screenshot and screen recording names work with different spaces before AM and PM. Reading, moving and sending to the Trash require one clear match. Deleting for good still needs the exact name.
