@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.6, 01-01-2027
+- Names stay whole. A long name is no longer cut short, so it still finds its card.
+- Status lists each connected app once, and each way in once.
+- Team cards line up. A portrait never shrinks: if a row cannot fit, the cards wrap onto the next line.
+- The menu bar matches the gate. A paused agent is not counted as working.
+- Setup accepts a pasted address that starts with http or https, and keeps only the host.
+- History search waits for the results before it says nothing matched.
+- The Add button looks dimmed when the name is empty or already taken.
+- When a button cannot be found, the message says to look first.
+
 ## [1.1.5](https://github.com/GhostOfTahiti/MacBridge/releases/tag/v1.1.5), 28-12-2026
 - Copied screenshot and screen recording names work with different spaces before AM and PM. Reading, moving and sending to the Trash require one clear match. Deleting for good still needs the exact name.
 - Read saved values in ordinary Excel workbooks. MacBridge shows the sheet, cell addresses and any cached formula results. The text tools cannot overwrite an existing workbook.

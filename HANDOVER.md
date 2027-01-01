@@ -1,6 +1,6 @@
 # Where MacBridge stands
 
-**Local and published version** [1.1.5](https://github.com/GhostOfTahiti/MacBridge/releases/tag/v1.1.5). **Updated** 28-12-2026.
+**Local version** 1.1.6. **Published version** [1.1.5](https://github.com/GhostOfTahiti/MacBridge/releases/tag/v1.1.5). **Updated** 01-01-2027.
 
 ## Tested
 - All 138 Swift tests passed locally on macOS 27.3 with Wrangler 4.177.0, plus all eight relay tests. The 130 earlier tests remain. New cases cover copied screenshot names, Excel tables, long lines and command output.
