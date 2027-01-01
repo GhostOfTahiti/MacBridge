@@ -56,9 +56,10 @@ extension Gate {
     }
     func status() -> String {
         func list(_ p: [String]) -> String { p.isEmpty ? "none" : p.joined(separator: ", ") }
+        func once(_ p: [String]) -> [String] { p.reduce(into: []) { if !$0.contains($1) { $0.append($1) } } }
         let s = settings, off = Set(Power.allCases)
         let people = team.map { a in
-            "- \(a.name), \(a.role), in \(a.group)" + (a.isDeveloper ? ", developer" : trumpLeft(a.id) != nil ? ", holds the trump card" : "") + (a.resting ? ", paused" : "") + ". " + (a.makers.isEmpty ? "No way in yet" : "Through " + a.makers.map(\.words).joined(separator: " and "))
+            "- \(a.name), \(a.role), in \(a.group)" + (a.isDeveloper ? ", developer" : trumpLeft(a.id) != nil ? ", holds the trump card" : "") + (a.resting ? ", paused" : "") + ". " + (a.makers.isEmpty ? "No way in yet" : "Through " + once(a.makers.map(\.words)).joined(separator: " and "))
                 + (off.subtracting(a.powers).isEmpty ? "" : ". Off: " + off.subtracting(a.powers).map(\.rawValue).sorted().joined(separator: ", ")) + (a.apps.isEmpty ? "" : ". Apps: " + a.apps.joined(separator: ", "))
         }
         return """
@@ -70,7 +71,7 @@ extension Gate {
         Only for developers: \(list(s.own ?? []))
         Trash: \(s.trash)
         Seeing apps: \(s.noSeeing == true ? "off" : "on"). Using apps: \(s.noPressing == true ? "off" : "on")
-        Internet: \(s.address == nil ? "no address" : reached ? "address answers" : "address doesn't answer"). Connected: \(list(links.map(\.app))). Phones: \(phones.count)
+        Internet: \(s.address == nil ? "no address" : reached ? "address answers" : "address doesn't answer"). Connected: \(list(once(links.map(\.app)))). Phones: \(phones.count)
         Waiting for a yes: \(asks.count). Commands running: \(jobs.count)
 
         Team
